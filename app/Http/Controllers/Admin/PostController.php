@@ -10,7 +10,9 @@ use App\Models\Post;
 use App\Models\Tag;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class PostController extends Controller
@@ -22,10 +24,10 @@ class PostController extends Controller
 
     public function index(Request $request): View
     {
-        $posts = Post::with(['category', 'author'])
+        $posts = Post::with(['categories', 'author'])
             ->when($request->filled('q'), fn ($q) => $q->search($request->string('q')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
-            ->when($request->filled('category'), fn ($q) => $q->where('category_id', $request->integer('category')))
+            ->when($request->filled('category'), fn ($q) => $q->inCategories([$request->integer('category')]))
             ->latest()
             ->paginate(20)
             ->withQueryString();
@@ -49,11 +51,9 @@ class PostController extends Controller
     {
         $validated = $request->validate($this->rules());
 
-        $post = new Post($this->attributes($validated, $request));
+        $post = new Post;
         $post->author_id = $request->user()->id;
-        $post->save();
-
-        $post->tags()->sync($this->resolveTags($request));
+        $this->savePost($post, $validated, $request);
 
         activity('post.created', "Created the post \"{$post->title}\".", $post);
 
@@ -69,8 +69,7 @@ class PostController extends Controller
     {
         $validated = $request->validate($this->rules($post));
 
-        $post->fill($this->attributes($validated, $request))->save();
-        $post->tags()->sync($this->resolveTags($request));
+        $this->savePost($post, $validated, $request);
 
         activity('post.updated', "Updated the post \"{$post->title}\".", $post);
 
@@ -96,12 +95,30 @@ class PostController extends Controller
 
     // Helpers -------------------------------------------------------------
 
+    private function savePost(Post $post, array $validated, Request $request): void
+    {
+        DB::transaction(function () use ($post, $validated, $request) {
+            $post->fill($this->attributes($validated, $request));
+            if (array_key_exists('category_id', $validated) || isset($validated['categories'])) {
+                $ids = $validated['categories'] ?? [];
+                if (isset($validated['category_id'])) {
+                    array_unshift($ids, $validated['category_id']);
+                }
+                $post->setCategoryIds($ids);
+            }
+            $post->save();
+            $post->tags()->sync($this->resolveTags($request));
+        });
+    }
+
     private function rules(?Post $post = null): array
     {
         return array_merge([
             'title' => ['required', 'string', 'max:190'],
             'slug' => ['nullable', 'string', 'max:190', 'alpha_dash'],
-            'category_id' => ['nullable', 'exists:categories,id'],
+            'category_id' => ['bail', 'nullable', 'integer', Rule::exists('categories', 'id')->where('type', Category::TYPE_BLOG)],
+            'categories' => ['sometimes', 'array', 'list'],
+            'categories.*' => ['bail', 'integer', Rule::exists('categories', 'id')->where('type', Category::TYPE_BLOG)],
             'excerpt' => ['nullable', 'string', 'max:1000'],
             'content' => ['nullable', 'string'],
             'featured_image' => ['nullable', 'string', 'max:255'],
@@ -118,7 +135,6 @@ class PostController extends Controller
         return array_merge([
             'title' => $validated['title'],
             'slug' => $validated['slug'] ?? null,
-            'category_id' => $validated['category_id'] ?? null,
             'excerpt' => $validated['excerpt'] ?? null,
             'content' => $this->sanitizer->clean($validated['content'] ?? null),
             'featured_image' => $validated['featured_image'] ?? null,
@@ -153,9 +169,17 @@ class PostController extends Controller
 
     private function formData(Post $post): array
     {
+        $categories = Category::blog()->orderBy('name')->pluck('name', 'id');
+        $additional = $post->exists ? $post->categories->except($post->category_id)->modelKeys() : [];
+        // Keep existing selections first and in their saved order on resubmission.
+        $selected = session()->hasOldInput() ? (array) old('categories', []) : $additional;
+        $checked = collect($selected)->filter(fn ($id) => is_scalar($id) && $categories->has($id))
+            ->mapWithKeys(fn ($id) => [$id => $categories->get($id)]);
+
         return [
             'post' => $post,
-            'categories' => Category::blog()->orderBy('name')->pluck('name', 'id'),
+            'categories' => $categories,
+            'checked' => $checked,
             'schemaTypes' => $this->schemaTypes(),
             'tagList' => $post->exists ? $post->tags->pluck('name')->implode(', ') : '',
         ];

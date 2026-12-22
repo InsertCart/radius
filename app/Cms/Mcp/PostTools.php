@@ -29,7 +29,12 @@ class PostTools
             'content' => ['type' => 'string', 'description' => 'Post body as sanitised HTML. Include any application link here.'],
             'category' => [
                 'type' => 'string', 'maxLength' => 190,
-                'description' => 'Blog category name (employer for Jobline). Created if missing. Send "" to remove.',
+                'description' => 'Single blog category. When supplied with categories, this name comes first. Used alone, it replaces the list. Send "" alone to clear.',
+            ],
+            'categories' => [
+                'type' => 'array', 'maxItems' => 100,
+                'items' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 190],
+                'description' => 'Ordered blog category names. The first is primary (employer for Jobline). Missing names are created. Replaces all categories. Send [] to clear or omit both category fields to keep existing assignments.',
             ],
             'schema_type' => [
                 'type' => 'string', 'enum' => [...array_keys(SeoManager::SCHEMA_TYPES), ''],
@@ -55,7 +60,7 @@ class PostTools
                 'before_id' => ['description' => 'Use the cursor from the previous response to load older posts.'] + $id,
                 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'description' => 'Posts per page. Defaults to 20.'],
             ]),
-            $this->tool('get_post', 'Read the body, excerpt, category, schema type, featured image, tags and publication details by ID.', ['id' => $id], ['id']),
+            $this->tool('get_post', 'Read the body, excerpt, primary category, ordered categories, schema type, featured image, tags and publication details by ID.', ['id' => $id], ['id']),
             $this->tool('analyze_posts', 'Get lifetime views and post counts by status, or pass an ID for views, reading time and SEO metadata for one post.', ['id' => $id]),
         ];
         if ($canWrite) {
@@ -87,8 +92,10 @@ class PostTools
         $schema = $tools[$name]['inputSchema'];
         // Some MCP clients serialise the array a second time. Keep the native
         // array in tools/list and apply the same validation to both forms.
-        if (isset($schema['properties']['tags']) && is_string($args['tags'] ?? null)) {
-            $args['tags'] = $this->parseTagText($args['tags'], $schema['properties']['tags']['maxItems']);
+        foreach (['tags', 'categories'] as $field) {
+            if (isset($schema['properties'][$field]) && is_string($args[$field] ?? null)) {
+                $args[$field] = $this->parseListText($args[$field], $field, $schema['properties'][$field]['maxItems']);
+            }
         }
         $this->validateArguments($schema, $args);
 
@@ -114,8 +121,8 @@ class PostTools
             }
             if ($rule['type'] === 'integer') {
                 $valid = is_int($value) && $value >= $rule['minimum'] && $value <= ($rule['maximum'] ?? PHP_INT_MAX);
-            } elseif ($key === 'tags') {
-                $this->validateTags($value, $rule);
+            } elseif ($rule['type'] === 'array') {
+                $this->validateList($key, $value, $rule);
 
                 continue;
             } else {
@@ -130,41 +137,44 @@ class PostTools
         }
     }
 
-    private function parseTagText(string $text, int $maxItems): array
+    private function parseListText(string $text, string $field, int $maxItems): array
     {
         $text = trim($text);
         if (str_starts_with($text, '[')) {
-            $tags = json_decode($text, depth: 3);
-            if (! is_array($tags)) {
-                throw new DomainException('Invalid JSON in tags. Use an array of strings such as ["Design", "Engineering"].');
+            $list = json_decode($text, depth: 3);
+            if (! is_array($list)) {
+                throw new DomainException("Invalid JSON in {$field}. Use an array of strings.");
             }
 
-            return $tags;
+            return $list;
         }
         if (str_contains($text, '|') && ! Str::startsWith($text, ['{', '"'])) {
             // Keep one extra item so oversized lists fail validation instead of being truncated.
             return array_map('trim', explode('|', $text, $maxItems + 1));
         }
 
-        throw new DomainException('Received tags as text. Send a JSON array such as ["Design", "Engineering"] or separate tags with |. Use [] to clear.');
+        throw new DomainException("Received {$field} as text. Send a JSON array or separate names with |. Use [] to clear.");
     }
 
-    private function validateTags(mixed $tags, array $rule): void
+    private function validateList(string $field, mixed $items, array $rule): void
     {
-        if (! is_array($tags) || ! array_is_list($tags)) {
-            throw new DomainException('Supply tags as a JSON array of strings, for example ["Design", "Engineering"].');
+        if (! is_array($items) || ! array_is_list($items)) {
+            throw new DomainException("Supply {$field} as a JSON array of strings.");
         }
-        if (count($tags) > $rule['maxItems']) {
-            throw new DomainException("Too many tags. Supply at most {$rule['maxItems']}.");
+        if (count($items) > $rule['maxItems']) {
+            throw new DomainException("Too many {$field}. Supply at most {$rule['maxItems']}.");
         }
         $maxLength = $rule['items']['maxLength'];
-        foreach ($tags as $tag) {
-            if (! is_string($tag) || trim($tag) === '' || mb_strlen($tag) > $maxLength || str_contains($tag, ',')) {
-                throw new DomainException("Each tag must be a non-empty string without commas, up to {$maxLength} characters.");
+        foreach ($items as $item) {
+            if (! is_string($item) || trim($item) === '' || mb_strlen($item) > $maxLength) {
+                throw new DomainException("Each entry in {$field} must be a non-empty string up to {$maxLength} characters.");
+            }
+            if ($field === 'tags' && str_contains($item, ',')) {
+                throw new DomainException('Individual tags cannot contain commas.');
             }
         }
         // The post editor loads these names into one comma-separated field.
-        if (mb_strlen(implode(', ', $tags)) > 500) {
+        if ($field === 'tags' && mb_strlen(implode(', ', $items)) > 500) {
             throw new DomainException('Tags must fit in 500 characters including separators.');
         }
     }
@@ -189,6 +199,7 @@ class PostTools
     {
         return $post->only([...self::SUMMARY, 'excerpt', 'content', 'schema_type', 'featured_image']) + [
             'category' => $post->category?->name,
+            'categories' => $post->categories->pluck('name')->all(),
             'tags' => $post->tags->pluck('name')->all(),
         ];
     }
@@ -248,11 +259,17 @@ class PostTools
                 $post = new Post(['author_id' => $token->user_id, 'status' => 'draft']);
                 $action = 'created';
             }
-            if (isset($fields['category'])) {
-                $name = trim(Arr::pull($fields, 'category'));
-                $fields['category_id'] = $name === '' ? null : Category::firstOrCreate([
-                    'type' => Category::TYPE_BLOG, 'name' => $name,
-                ])->id;
+            if (isset($fields['category']) || isset($fields['categories'])) {
+                $names = Arr::pull($fields, 'categories', []);
+                $primary = trim(Arr::pull($fields, 'category', ''));
+                if ($primary !== '') {
+                    array_unshift($names, $primary);
+                }
+                $ids = [];
+                foreach (array_unique(array_map('trim', $names)) as $name) {
+                    $ids[] = Category::firstOrCreate(['type' => Category::TYPE_BLOG, 'name' => $name])->id;
+                }
+                $post->setCategoryIds($ids);
             }
             $tags = Arr::pull($fields, 'tags');
             // Publishing an old scheduled draft should make it visible immediately.

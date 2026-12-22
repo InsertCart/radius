@@ -133,12 +133,13 @@ class McpServerTest extends TestCase
         $this->assertSame('published', $job['status']);
         $this->assertSame('JobPosting', $job['schema_type']);
         $this->assertSame($example['category'], $job['category']);
+        $this->assertSame([$example['category'], ...$example['categories']], $job['categories']);
         $this->assertSame($example['featured_image'], $job['featured_image']);
         $this->assertStringContainsString('href="https://example.com/apply"', $job['content']);
         $this->assertEqualsCanonicalizing($example['tags'], $job['tags']);
 
         $this->toolData('create_post', $example);
-        $this->assertDatabaseCount('categories', 2);
+        $this->assertDatabaseCount('categories', 2 + count($example['categories']));
         $this->assertDatabaseCount('tags', count($example['tags']));
         $this->toolData('edit_post', [
             'id' => $id, 'tags' => [' Figma ', 'Figma', 'Work: Remote'],
@@ -149,12 +150,38 @@ class McpServerTest extends TestCase
         $this->assertSame('uploads/logo.png', $edited['featured_image']);
         $this->assertSame('BlogPosting', $edited['schema_type']);
         $this->assertSame('News', $edited['category']);
+        $this->assertSame(['News'], $edited['categories']);
         $this->toolData('edit_post', ['id' => $id, 'category' => '', 'tags' => [], 'featured_image' => '', 'schema_type' => '']);
         $cleared = $this->toolData('get_post', ['id' => $id]);
         $this->assertSame([], $cleared['tags']);
         $this->assertNull($cleared['category']);
+        $this->assertSame([], $cleared['categories']);
         $this->assertNull($cleared['schema_type']);
         $this->assertNull($cleared['featured_image']);
+    }
+
+    public function test_ordered_categories_can_be_replaced_preserved_and_cleared(): void
+    {
+        $this->withToken($this->issue('write'));
+        $id = $this->toolData('create_post', [
+            'title' => 'Apprentice', 'categories' => ['Employer, Inc.', ' Engineering ', 'Engineering', 'Jobs'],
+        ])['id'];
+        $job = $this->toolData('get_post', ['id' => $id]);
+        $this->assertSame('Employer, Inc.', $job['category']);
+        $this->assertSame(['Employer, Inc.', 'Engineering', 'Jobs'], $job['categories']);
+        foreach (['Jobs | Engineering', '["Engineering","Jobs"]'] as $names) {
+            $this->toolData('edit_post', ['id' => $id, 'categories' => $names]);
+            $this->toolData('edit_post', ['id' => $id, 'excerpt' => 'Apply now']);
+            $job = $this->toolData('get_post', ['id' => $id]);
+            $expected = $names[0] === '[' ? ['Engineering', 'Jobs'] : ['Jobs', 'Engineering'];
+            $this->assertSame($expected[0], $job['category']);
+            $this->assertSame($expected, $job['categories']);
+        }
+        $this->toolData('edit_post', ['id' => $id, 'categories' => []]);
+        $job = $this->toolData('get_post', ['id' => $id]);
+        $this->assertNull($job['category']);
+        $this->assertSame([], $job['categories']);
+        $this->assertSame('draft', $job['status']);
     }
 
     public function test_tag_lists_survive_clients_that_send_text_on_creation_and_edit(): void
@@ -213,6 +240,7 @@ class McpServerTest extends TestCase
         $this->withToken($this->issue('write'));
         foreach ([
             ['schema_type' => 'Unknown'], ['category' => 42], ['category' => str_repeat('x', 191)],
+            ['categories' => ['Jobs', ' ']], ['categories' => [1]], ['categories' => [str_repeat('z', 191)]],
             ['featured_image' => 'javascript:alert(1)'], ['featured_image' => '../private/image.png'],
             ['tags' => 'Design'], ['tags' => [42]], ['tags' => [' ']], ['tags' => ['Work: Remote, Type: Contract']],
             ['tags' => array_fill(0, 21, 'Tag')], ['tags' => [str_repeat('x', 250), str_repeat('y', 250)]],

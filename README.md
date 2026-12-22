@@ -134,12 +134,22 @@ The analysis tool returns post counts and lifetime views by status, or reading
 time, views and SEO metadata for an individual post. Write-enabled tokens can
 also create, edit and publish posts. New posts default to draft.
 The MCP server screen lists every tool parameter and includes a copyable
-Jobline example. Both write tools accept a blog category name, schema type,
-featured image URL or media path, and a list of tags. Missing categories and
-tags are created. Omit tags to keep them on edit or send an empty list to
-clear them. Both write tools also accept a JSON array encoded as text or
-pipe-separated tags for clients that send strings. Use `get_post` to check
-the saved values before publishing.
+Jobline example. Both write tools accept a schema type, featured image URL
+or media path, categories and tags. Missing categories and tags are created.
+Use `get_post` to check the saved values before publishing.
+
+To file a post in several categories, select a primary category and tick
+additional categories in the post editor. In MCP, pass
+`"categories": ["Employer", "Engineering", "Jobs"]`. The first name is primary
+and supplies the employer in Jobline. The existing `category` parameter
+still works alone and takes precedence as primary when used with the list.
+All selected categories include the post in their archives.
+
+On edit, send the full list to replace it or an empty array to clear it.
+Omit both category fields to keep existing assignments. Tags follow the same
+replacement rule independently. Clients that send text can use JSON-encoded
+arrays or pipe-separated names for either list.
+
 Revoke individual tokens on the same admin screen.
 
 ## Mobile API

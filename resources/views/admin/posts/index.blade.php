@@ -39,7 +39,7 @@
                     <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                         <tr>
                             <th class="px-4 py-2.5 font-medium">Title</th>
-                            <th class="px-4 py-2.5 font-medium">Category</th>
+                            <th class="px-4 py-2.5 font-medium">Categories</th>
                             <th class="px-4 py-2.5 font-medium">Author</th>
                             <th class="px-4 py-2.5 font-medium">Status</th>
                             <th class="px-4 py-2.5 font-medium">Published</th>
@@ -55,7 +55,7 @@
                                     </a>
                                     <p class="text-xs text-slate-400">/{{ $post->slug }} &middot; {{ number_format($post->views) }} views</p>
                                 </td>
-                                <td class="px-4 py-3 text-slate-600">{{ $post->category?->name ?? '—' }}</td>
+                                <td class="px-4 py-3 text-slate-600">{{ $post->categories->implode('name', ', ') ?: '—' }}</td>
                                 <td class="px-4 py-3 text-slate-600">{{ $post->author?->name ?? '—' }}</td>
                                 <td class="px-4 py-3">
                                     <x-admin.badge :color="$post->status === 'published' ? 'green' : 'gray'">

@@ -422,9 +422,9 @@ class WordPressImporter
             'status' => $status,
             'published_at' => $status === 'draft' ? null : $this->date($item['date']),
             'allow_comments' => true,
-            'category_id' => $this->postCategory($item),
         ]);
 
+        $post->setCategoryIds($this->postCategories($item));
         $post->author_id = $this->author($item, $context);
         $post->created_at = $this->date($item['date']) ?? now();
         $post->save();
@@ -855,10 +855,11 @@ class WordPressImporter
         return $slugs;
     }
 
-    /** WordPress allows several categories per post; this CMS files a post under one. */
-    private function postCategory(array $item): ?int
+    /** @return list<int> */
+    private function postCategories(array $item): array
     {
         $categories = $this->termSlugs($item, 'category');
+        $ids = [];
 
         foreach ($categories as $slug => $name) {
             // "Uncategorized" is WordPress's placeholder, so anything else is
@@ -867,13 +868,13 @@ class WordPressImporter
                 continue;
             }
 
-            return Category::firstOrCreate(
+            $ids[] = Category::firstOrCreate(
                 ['type' => Category::TYPE_BLOG, 'slug' => $slug],
                 ['name' => $name]
             )->id;
         }
 
-        return null;
+        return $ids;
     }
 
     /** @return int[] */

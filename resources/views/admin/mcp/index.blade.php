@@ -67,7 +67,9 @@
                 <p><code class="font-semibold text-slate-900">create_post</code> requires <code>title</code>.
                     The CMS generates the slug and returns the post ID.</p>
                 <p><code class="font-semibold text-slate-900">edit_post</code> requires <code>id</code> and at least one field to change.
-                    Omitted fields keep their values. Read the current tags with <code>get_post</code> before replacing them.</p>
+                    Omitted fields keep their values. Read the current categories and tags with <code>get_post</code> before replacing them.</p>
+                <p>For multiple categories, send <code>"categories": ["Engineering", "Apprenticeships"]</code>.
+                    The first name is primary unless you also supply <code>category</code>. Each selected category lists the post.</p>
                 <p>For example, publish draft 42 with <code>edit_post</code> using
                     <code class="break-words">{"id": 42, "status": "published"}</code>.</p>
                 @include('admin.mcp.parameters', ['schema' => $tools['edit_post']['inputSchema'], 'posting' => true])
@@ -90,12 +92,13 @@
                 }
             }">
                 <p>Jobline lists published posts with <code>schema_type</code> set to <code>JobPosting</code>.
-                    Use the employer name as the category and put the application link in the HTML content.</p>
+                    Use the employer as the primary category and list additional categories by name. Put the application link in the HTML content.</p>
                 <textarea x-ref="example" aria-label="Job posting JSON" readonly rows="20" spellcheck="false"
                           class="block w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-5 text-slate-900"
                           onclick="this.select()">{
   "title": "Senior UI/UX Designer",
   "category": "Example Technologies",
+  "categories": ["Design", "Full-time jobs"],
   "schema_type": "JobPosting",
   "featured_image": "https://example.com/logo.png",
   "excerpt": "Join our design team in Kochi.",
@@ -118,9 +121,9 @@
                 <p>Use one tag per field. Enter annual salary as whole digits in the board’s currency without commas or a currency symbol.
                     Use plain tags for skills. Replace the sample URLs before publishing.</p>
                 <details class="rounded-lg border border-slate-200 p-3">
-                    <summary class="cursor-pointer font-medium text-slate-900">If your MCP client sends tags as text</summary>
+                    <summary class="cursor-pointer font-medium text-slate-900">If your MCP client sends tags or categories as text</summary>
                     <p class="mt-2">Prefer the JSON array shown above. Both write tools also accept a JSON array encoded as text
-                        or tags separated by a vertical bar. These two examples send the same tags.</p>
+                        or names separated by a vertical bar for both fields. These two examples send the same tags.</p>
                     <pre class="mt-2 overflow-x-auto rounded bg-slate-50 p-3 text-xs"><code>"tags": "[\"Country: India\", \"City: Neyveli\"]"
 "tags": "Country: India | City: Neyveli"</code></pre>
                     <p class="mt-2">Include every tag you want to keep. Send only <code>id</code> and <code>tags</code>

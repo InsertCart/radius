@@ -312,6 +312,19 @@ class MobileApiEndpointsTest extends TestCase
             ->assertOk()->assertJsonStructure(['data']);
     }
 
+    public function test_posts_can_be_filtered_by_an_additional_category(): void
+    {
+        $primary = Category::create(['type' => 'blog', 'name' => 'News']);
+        $other = Category::create(['type' => 'blog', 'name' => 'Careers']);
+        $post = new Post(['title' => 'Job openings', 'status' => 'published']);
+        $post->setCategoryIds([$primary->id, $other->id]);
+        $post->save();
+        $this->withHeaders($this->h())->getJson('/api/v1/posts?category=careers')
+            ->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.category.slug', 'news')
+            ->assertJsonPath('data.0.categories.1.slug', 'careers');
+    }
+
     public function test_post_comments_read_and_write_and_closed_comments(): void
     {
         $open = Post::create(['title' => 'Open', 'slug' => 'open-post', 'status' => 'published', 'published_at' => now(), 'allow_comments' => true]);

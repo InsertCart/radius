@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A single nested tree shared by the blog and the shop, kept apart by 'type'.
@@ -20,6 +21,7 @@ class Category extends Model
     use FlushesPublicCache, HasSeo, HasSlug;
 
     public const TYPE_BLOG = 'blog';
+
     public const TYPE_SHOP = 'shop';
 
     protected $fillable = [
@@ -49,9 +51,23 @@ class Category extends Model
         return $this->hasMany(self::class, 'parent_id')->orderBy('sort_order');
     }
 
-    public function posts(): HasMany
+    protected static function booted(): void
     {
-        return $this->hasMany(Post::class);
+        static::deleting(function (self $category) {
+            if ($category->type === self::TYPE_BLOG) {
+                // Promote the next membership before the foreign keys are cleared.
+                Post::withTrashed()->where('category_id', $category->id)->update([
+                    'category_id' => DB::table('category_post')->select('category_id')
+                        ->whereColumn('post_id', 'posts.id')->where('category_id', '!=', $category->id)
+                        ->orderBy('position')->limit(1),
+                ]);
+            }
+        });
+    }
+
+    public function posts(): BelongsToMany
+    {
+        return $this->belongsToMany(Post::class);
     }
 
     public function products(): BelongsToMany

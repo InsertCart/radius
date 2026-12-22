@@ -3,11 +3,12 @@
 @section('content')
     <article class="mx-auto max-w-3xl px-4 py-14">
         <header class="mb-8">
-            @if ($post->category)
-                <a href="{{ $post->category->url() }}" class="text-sm font-semibold uppercase tracking-wide text-brand">
-                    {{ $post->category->name }}
+            @foreach ($post->categories as $category)
+                @unless ($loop->first) &middot; @endunless
+                <a href="{{ $category->url() }}" class="text-sm font-semibold uppercase tracking-wide text-brand">
+                    {{ $category->name }}
                 </a>
-            @endif
+            @endforeach
 
             <h1 class="mt-2 text-3xl font-bold leading-tight tracking-tight text-slate-900 sm:text-4xl">
                 {{ $post->title }}

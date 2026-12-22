@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Cms\Search\Tokenizer;
+use App\Models\Category;
 use App\Models\Page;
 use App\Models\Post;
 use App\Models\Product;
@@ -197,6 +198,20 @@ class SiteSearchTest extends TestCase
         $this->assertSame(1, $results->total);
         $this->assertSame('Aeropress recipes', $results->items[0]['title']);
         $this->assertCount(0, $queries, 'The index engine read the posts table.');
+    }
+
+    public function test_index_tracks_changes_to_additional_categories(): void
+    {
+        $this->useIndex();
+        $first = Category::create(['type' => 'blog', 'name' => 'Careers']);
+        $second = Category::create(['type' => 'blog', 'name' => 'Engineering']);
+        $post = $this->article('Apprentice role', ['category_id' => $first->id]);
+        $post->setCategoryIds([$first->id, $second->id]);
+        $post->save();
+        $this->assertSame(['Apprentice role'], $this->suggestTitles('engineering', 'post'));
+        $post->setCategoryIds([$first->id]);
+        $post->save();
+        $this->assertSame([], $this->suggestTitles('engineering', 'post'));
     }
 
     public function test_the_index_follows_saves_unpublishing_and_deletes(): void

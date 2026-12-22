@@ -191,7 +191,8 @@ class CasinoThemeTest extends TestCase
 
     public function test_contact_and_blog_views_render(): void
     {
-        $contactHtml = view('theme::contact')->render();
+        // The contact challenge needs the session attached by the web middleware.
+        $contactHtml = $this->get(route('contact'))->assertOk()->getContent();
         $this->assertStringContainsString('Contact & VIP Concierge', $contactHtml);
         $this->assertStringContainsString('Telegram VIP Desk', $contactHtml);
 
@@ -202,14 +203,13 @@ class CasinoThemeTest extends TestCase
             ])->render();
             $this->assertStringContainsString('Platform Updates & Game Guides', $blogHtml);
 
-            $post = Post::first();
-            if ($post) {
-                $postHtml = view('theme::blog.show', [
-                    'post' => $post,
-                    'related' => collect(),
-                ])->render();
-                $this->assertStringContainsString($post->title, $postHtml);
-            }
+            $primary = Category::create(['type' => 'blog', 'name' => 'Platform guides']);
+            $secondary = Category::create(['type' => 'blog', 'name' => 'Announcements']);
+            $post = new Post(['title' => 'Feature guide', 'status' => 'published']);
+            $post->setCategoryIds([$primary->id, $secondary->id]);
+            $post->save();
+            $this->get($post->url())->assertOk()->assertSee($post->title)->assertSee($primary->url());
+            $this->get($secondary->url())->assertOk()->assertSee($post->title);
         }
     }
 

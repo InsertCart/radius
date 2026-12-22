@@ -113,6 +113,7 @@ class WordPressImportTest extends TestCase
         $this->assertSame('published', $post->status);
         $this->assertSame('2019-04-02', $post->published_at->toDateString());
         $this->assertSame('essays', $post->category->slug);
+        $this->assertSame(['essays', 'writing'], $post->categories->pluck('slug')->all());
         $this->assertSame('longform', $post->tags->first()->slug);
 
         // The writer was created as an account, because the file named them

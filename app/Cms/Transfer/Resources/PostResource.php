@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
- * Blog posts, with their category, tags, author and builder layout.
+ * Blog posts, with their categories, tags, author and builder layout.
  *
  * A post carries its category and tags as names rather than ids, and they are
  * created on the way in if this site has not got them. Importing "the design
@@ -47,7 +47,7 @@ class PostResource extends TransferResource
 
     public function hint(): string
     {
-        return 'Blog posts with their category, tags, author and featured image.';
+        return 'Blog posts with their categories, tags, author and featured image.';
     }
 
     protected function hasStatus(): bool
@@ -63,7 +63,7 @@ class PostResource extends TransferResource
 
     protected function baseQuery(): Builder
     {
-        return Post::query()->with(['category', 'author', 'tags']);
+        return Post::query()->with(['category', 'categories', 'author', 'tags']);
     }
 
     public function record(Model $model, ExportContext $context): array
@@ -83,6 +83,7 @@ class PostResource extends TransferResource
                 'slug' => $model->category->slug,
                 'name' => $model->category->name,
             ] : null,
+            'categories' => $model->categories->map(fn (Category $category) => $category->only('slug', 'name'))->all(),
             'tags' => $model->tags->map(fn (Tag $tag) => ['slug' => $tag->slug, 'name' => $tag->name])->all(),
             'author' => $model->author ? [
                 'name' => $model->author->name,
@@ -119,9 +120,13 @@ class PostResource extends TransferResource
             'published_at' => $this->date($record['published_at'] ?? null),
             'is_featured' => (bool) ($record['is_featured'] ?? false),
             'allow_comments' => (bool) ($record['allow_comments'] ?? true),
-            'category_id' => $this->category($record['category'] ?? null),
         ], $this->seoAttributes($record, $context)));
 
+        $categories = $record['categories'] ?? [];
+        if (isset($record['category'])) {
+            array_unshift($categories, $record['category']);
+        }
+        $post->setCategoryIds(array_filter(array_map($this->category(...), $categories)));
         $post->author_id = $context->author($record['author'] ?? null) ?? $post->author_id;
 
         $this->applyTimestamps($post, $record);
@@ -184,7 +189,8 @@ class PostResource extends TransferResource
             'slug' => 'Slug',
             'status' => 'Status',
             'published_at' => 'Published',
-            'category' => 'Category',
+            'category' => 'Primary category',
+            'categories' => 'Categories',
             'tags' => 'Tags',
             'author' => 'Author',
             'excerpt' => 'Excerpt',
@@ -198,6 +204,7 @@ class PostResource extends TransferResource
         // The nested pieces are flattened rather than dropped, because a
         // spreadsheet of posts with no category is not much of a report.
         $record['category'] = $record['category']['name'] ?? null;
+        $record['categories'] = array_column($record['categories'] ?? [], 'name');
         $record['tags'] = array_map(fn ($tag) => $tag['name'] ?? '', (array) ($record['tags'] ?? []));
         $record['author'] = $record['author']['name'] ?? null;
 

@@ -55,6 +55,9 @@ class Resource
             'category' => $post->relationLoaded('category') && $post->category
                 ? self::category($post->category)
                 : null,
+            'categories' => $post->relationLoaded('categories')
+                ? $post->categories->map(fn (Category $category) => self::category($category))->all()
+                : [],
         ];
 
         if (! $full) {

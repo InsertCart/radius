@@ -12,8 +12,13 @@
             @endif
         </nav>
 
-        @if ($post->category)
-            <p class="sf-post__cat">{{ $post->category->name }}</p>
+        @if ($post->categories->isNotEmpty())
+            <p class="sf-post__cat">
+                @foreach ($post->categories as $category)
+                    @unless ($loop->first) &middot; @endunless
+                    <a href="{{ $category->url() }}">{{ $category->name }}</a>
+                @endforeach
+            </p>
         @endif
 
         <h1>{{ $post->title }}</h1>

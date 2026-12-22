@@ -109,7 +109,7 @@ class PostsBlock extends Block
         $query = Post::published()->with(['category', 'author']);
 
         if (filled($settings['category'] ?? null)) {
-            $query->where('category_id', (int) $settings['category']);
+            $query->inCategories([(int) $settings['category']]);
         }
 
         match ($settings['order'] ?? 'latest') {

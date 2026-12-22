@@ -66,10 +66,40 @@
 
                 <x-admin.card title="Organisation">
                     <div class="space-y-4">
-                        <x-form.field label="Category" name="category_id">
-                            <x-form.select name="category_id" :options="$categories" :value="$post->category_id"
-                                           placeholder="Uncategorised" />
-                        </x-form.field>
+                        <div class="space-y-4" x-data="{ primary: '', search: '' }" x-init="primary = $refs.primary.value">
+                            <x-form.field label="Primary category" name="category_id"
+                                          help="Shown in breadcrumbs and by themes that display one category. For Jobline, choose the employer.">
+                                <x-form.select name="category_id" :options="$categories" :value="$post->category_id"
+                                               x-ref="primary" @change="primary = $el.value" placeholder="Uncategorised" />
+                            </x-form.field>
+                            @if ($categories->isNotEmpty())
+                                <fieldset class="space-y-2" x-show="!primary || {{ $categories->count() }} > 1">
+                                    <legend class="text-sm font-medium text-slate-700">Additional categories</legend>
+                                    @if ($categories->count() > 8)
+                                        <input type="search" x-model="search" @keydown.enter.prevent placeholder="Find a category" aria-label="Find a category"
+                                               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                                    @endif
+                                    <div class="max-h-56 space-y-2 overflow-y-auto">
+                                        @foreach ($checked->union($categories) as $id => $name)
+                                            <label class="flex items-center gap-2 text-sm"
+                                                   x-show="primary !== '{{ $id }}' && $el.textContent.toLowerCase().includes(search.trim().toLowerCase())">
+                                                <input type="checkbox" name="categories[]" value="{{ $id }}"
+                                                       @checked($checked->has($id)) :disabled="primary === '{{ $id }}'"
+                                                       class="h-4 w-4 rounded border-slate-300 text-indigo-600">
+                                                {{ $name }}
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                    <p x-show="!primary" class="text-xs text-slate-500">The first checked category becomes primary.</p>
+                                    @error('categories') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                                    @error('categories.*') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                                </fieldset>
+                            @else
+                                <a class="text-sm text-indigo-600 hover:underline" href="{{ route('admin.categories.create', ['type' => 'blog']) }}">
+                                    Create a blog category
+                                </a>
+                            @endif
+                        </div>
 
                         <x-form.field label="Tags" name="tags" help="Comma separated. New tags are created automatically.">
                             <x-form.input name="tags" :value="$tagList" />

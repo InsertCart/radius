@@ -93,6 +93,7 @@ Second paragraph, with an [caption id="x"]illustrated caption[/caption] inside i
 		<wp:post_type><![CDATA[post]]></wp:post_type>
 		<wp:post_password><![CDATA[]]></wp:post_password>
 		<category domain="category" nicename="essays"><![CDATA[Essays]]></category>
+		<category domain="category" nicename="writing"><![CDATA[Writing]]></category>
 		<category domain="post_tag" nicename="longform"><![CDATA[Longform]]></category>
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>

@@ -38,7 +38,7 @@ class BlogController extends Controller
     public function show(string $slug): View
     {
         $post = Post::published()
-            ->with(['category', 'author', 'tags'])
+            ->with(['category', 'categories', 'author', 'tags'])
             ->where('slug', $slug)
             ->firstOrFail();
 
@@ -75,7 +75,7 @@ class BlogController extends Controller
 
         $posts = $category->posts()
             ->published()
-            ->with('author')
+            ->with(['category', 'author'])
             ->orderByDesc('published_at')
             ->paginate((int) setting('posts_per_page', 12));
 
@@ -159,7 +159,7 @@ class BlogController extends Controller
     {
         return Post::published()
             ->where('id', '!=', $post->id)
-            ->when($post->category_id, fn ($q) => $q->where('category_id', $post->category_id))
+            ->when($post->categories->isNotEmpty(), fn ($q) => $q->inCategories($post->categories->modelKeys()))
             ->orderByDesc('published_at')
             ->limit(3)
             ->get();

@@ -90,6 +90,8 @@ class ContentTransferTest extends TestCase
             'featured_image' => $media->path, 'published_at' => now()->subWeek(),
         ]);
 
+        $post->setCategoryIds([$child->id, $category->id]);
+        $post->save();
         $post->tags()->sync([Tag::create(['name' => 'Notes', 'slug' => 'notes'])->id]);
 
         Comment::create([
@@ -201,6 +203,7 @@ class ContentTransferTest extends TestCase
         $this->assertNotNull($post);
         $this->assertSame('published', $post->status);
         $this->assertSame('long-reads', $post->category->slug);
+        $this->assertSame(['long-reads', 'field-notes'], $post->categories->pluck('slug')->all());
         $this->assertSame('notes', $post->tags->first()->slug);
         $this->assertSame('owner@x.test', $post->author->email);
         $this->assertStringContainsString('Hello', $post->rawContent());

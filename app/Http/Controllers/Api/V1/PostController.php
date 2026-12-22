@@ -26,9 +26,9 @@ class PostController extends ApiController
     {
         $posts = search()
             ->constrain(Post::published(), 'post', $request->string('q')->toString(), rank: true)
-            ->with(['category', 'author'])
+            ->with(['category', 'categories', 'author'])
             ->when($request->filled('category'), fn ($query) => $query->whereHas(
-                'category',
+                'categories',
                 fn ($q) => $q->where('slug', $request->string('category')->toString())
             ))
             ->when($request->filled('tag'), fn ($query) => $query->whereHas(
@@ -73,7 +73,7 @@ class PostController extends ApiController
     public function show(Request $request, string $slug): JsonResponse
     {
         $post = Post::published()
-            ->with(['category', 'author', 'tags'])
+            ->with(['category', 'categories', 'author', 'tags'])
             ->where('slug', $slug)
             ->first();
 
@@ -88,7 +88,8 @@ class PostController extends ApiController
         return $this->data(Resource::post($post, full: true) + [
             'related' => Post::published()
                 ->where('id', '!=', $post->id)
-                ->when($post->category_id, fn ($q) => $q->where('category_id', $post->category_id))
+                ->with(['category', 'categories'])
+                ->when($post->categories->isNotEmpty(), fn ($q) => $q->inCategories($post->categories->modelKeys()))
                 ->orderByDesc('published_at')
                 ->limit(3)
                 ->get()

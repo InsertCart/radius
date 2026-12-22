@@ -23,6 +23,9 @@ class Post extends Model implements Searchable
 
     protected string $slugSource = 'title';
 
+    /** @var list<int>|null Ordered memberships for the next save. */
+    private ?array $pendingCategoryIds = null;
+
     protected $fillable = [
         'category_id', 'author_id', 'title', 'slug', 'excerpt', 'content',
         'featured_image', 'status', 'published_at', 'is_featured', 'allow_comments',
@@ -54,11 +57,46 @@ class Post extends Model implements Searchable
         });
     }
 
+    /** Persist memberships before the saved event refreshes the search index. */
+    protected function finishSave(array $options): void
+    {
+        if ($this->pendingCategoryIds !== null || $this->isDirty('category_id')) {
+            // Existing seeders and integrations can still write just category_id.
+            $ids = $this->pendingCategoryIds ?? array_filter([$this->category_id]);
+            $memberships = [];
+            foreach ($ids as $position => $id) {
+                $memberships[$id] = ['position' => $position];
+            }
+            $this->categories()->sync($memberships);
+            $this->pendingCategoryIds = null;
+            $this->unsetRelation('category')->unsetRelation('categories');
+        }
+
+        parent::finishSave($options);
+    }
+
     // Relationships -------------------------------------------------------
 
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function categories(): BelongsToMany
+    {
+        return $this->belongsToMany(Category::class)->orderByPivot('position');
+    }
+
+    /** The first category stays available to themes that use a single category. */
+    public function setCategoryIds(array $ids): void
+    {
+        $this->pendingCategoryIds = array_values(array_unique(array_map('intval', $ids)));
+        $this->category_id = $this->pendingCategoryIds[0] ?? null;
+    }
+
+    public function scopeInCategories(Builder $query, array $ids): Builder
+    {
+        return $query->whereHas('categories', fn (Builder $q) => $q->whereKey($ids));
     }
 
     public function author(): BelongsTo
@@ -135,7 +173,7 @@ class Post extends Model implements Searchable
             'title' => [$this->title, 5],
             'excerpt' => [$this->excerpt, 2],
             'tags' => [$this->tags()->pluck('name')->implode(' '), 3],
-            'category' => [$this->category?->name, 2],
+            'category' => [$this->categories()->pluck('name')->implode(' '), 2],
             'content' => [$this->content, 1],
         ];
     }
