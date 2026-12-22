@@ -117,6 +117,15 @@
                         @click="copyExample()">Copy JSON</button>
                 <p>Use one tag per field. Enter annual salary as whole digits in the board’s currency without commas or a currency symbol.
                     Use plain tags for skills. Replace the sample URLs before publishing.</p>
+                <details class="rounded-lg border border-slate-200 p-3">
+                    <summary class="cursor-pointer font-medium text-slate-900">If your MCP client sends tags as text</summary>
+                    <p class="mt-2">Prefer the JSON array shown above. Both write tools also accept a JSON array encoded as text
+                        or tags separated by a vertical bar. These two examples send the same tags.</p>
+                    <pre class="mt-2 overflow-x-auto rounded bg-slate-50 p-3 text-xs"><code>"tags": "[\"Country: India\", \"City: Neyveli\"]"
+"tags": "Country: India | City: Neyveli"</code></pre>
+                    <p class="mt-2">Include every tag you want to keep. Send only <code>id</code> and <code>tags</code>
+                        to <code>edit_post</code> to leave publication status unchanged. Verify with <code>get_post</code>.</p>
+                </details>
             </div>
         </x-admin.card>
 

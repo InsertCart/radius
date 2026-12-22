@@ -137,7 +137,9 @@ The MCP server screen lists every tool parameter and includes a copyable
 Jobline example. Both write tools accept a blog category name, schema type,
 featured image URL or media path, and a list of tags. Missing categories and
 tags are created. Omit tags to keep them on edit or send an empty list to
-clear them. Use `get_post` to check the saved values before publishing.
+clear them. Both write tools also accept a JSON array encoded as text or
+pipe-separated tags for clients that send strings. Use `get_post` to check
+the saved values before publishing.
 Revoke individual tokens on the same admin screen.
 
 ## Mobile API

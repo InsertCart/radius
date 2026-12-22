@@ -42,7 +42,7 @@ class PostTools
             'tags' => [
                 'type' => 'array', 'maxItems' => 20,
                 'items' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
-                'description' => 'Replaces all tags. Missing tags are created. Send [] to clear. No commas within tags, 500 characters total including separators. Jobline uses Country: India, City: Kochi, Work: Hybrid, Type: Full-time, Level: Senior, Salary: 1200000 and plain skill names.',
+                'description' => 'Send an array of strings, e.g. ["Country: India", "City: Neyveli"]. Replaces all tags and creates missing ones. Send [] to clear. No commas within tags, 500 characters total including separators. Jobline also uses Work: Hybrid, Type: Full-time, Level: Senior, Salary: 1200000 and plain skill names.',
             ],
             'status' => [
                 'type' => 'string', 'enum' => ['draft', 'published'],
@@ -84,7 +84,13 @@ class PostTools
         if (! isset($tools[$name])) {
             throw new BadMethodCallException('Unknown or unavailable tool.');
         }
-        $this->validateArguments($tools[$name]['inputSchema'], $args);
+        $schema = $tools[$name]['inputSchema'];
+        // Some MCP clients serialise the array a second time. Keep the native
+        // array in tools/list and apply the same validation to both forms.
+        if (isset($schema['properties']['tags']) && is_string($args['tags'] ?? null)) {
+            $args['tags'] = $this->parseTagText($args['tags'], $schema['properties']['tags']['maxItems']);
+        }
+        $this->validateArguments($schema, $args);
 
         return match ($name) {
             'list_posts' => $this->listPosts($args),
@@ -124,10 +130,32 @@ class PostTools
         }
     }
 
+    private function parseTagText(string $text, int $maxItems): array
+    {
+        $text = trim($text);
+        if (str_starts_with($text, '[')) {
+            $tags = json_decode($text, depth: 3);
+            if (! is_array($tags)) {
+                throw new DomainException('Invalid JSON in tags. Use an array of strings such as ["Design", "Engineering"].');
+            }
+
+            return $tags;
+        }
+        if (str_contains($text, '|') && ! Str::startsWith($text, ['{', '"'])) {
+            // Keep one extra item so oversized lists fail validation instead of being truncated.
+            return array_map('trim', explode('|', $text, $maxItems + 1));
+        }
+
+        throw new DomainException('Received tags as text. Send a JSON array such as ["Design", "Engineering"] or separate tags with |. Use [] to clear.');
+    }
+
     private function validateTags(mixed $tags, array $rule): void
     {
-        if (! is_array($tags) || ! array_is_list($tags) || count($tags) > $rule['maxItems']) {
-            throw new DomainException("Supply tags as a list of up to {$rule['maxItems']} strings.");
+        if (! is_array($tags) || ! array_is_list($tags)) {
+            throw new DomainException('Supply tags as a JSON array of strings, for example ["Design", "Engineering"].');
+        }
+        if (count($tags) > $rule['maxItems']) {
+            throw new DomainException("Too many tags. Supply at most {$rule['maxItems']}.");
         }
         $maxLength = $rule['items']['maxLength'];
         foreach ($tags as $tag) {

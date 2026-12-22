@@ -157,6 +157,57 @@ class McpServerTest extends TestCase
         $this->assertNull($cleared['featured_image']);
     }
 
+    public function test_tag_lists_survive_clients_that_send_text_on_creation_and_edit(): void
+    {
+        $this->withToken($this->issue('write'));
+        $tools = array_column($this->rpc('tools/list')->assertOk()->json('result.tools'), null, 'name');
+        foreach (['create_post', 'edit_post'] as $name) {
+            $schema = $tools[$name]['inputSchema']['properties']['tags'];
+            $this->assertSame('array', $schema['type']);
+            $this->assertSame('string', $schema['items']['type']);
+            $this->assertSame(20, $schema['maxItems']);
+        }
+
+        $tags = [
+            'Country: India', 'City: Neyveli', 'Work: On-site', 'Type: Full-time', 'Level: Entry',
+            'Salary: 167688', 'Apprentice', 'Engineering', 'Diploma',
+        ];
+        $post = $this->toolData('create_post', [
+            'title' => 'Apprentice', 'category' => 'NLC India Limited', 'schema_type' => 'JobPosting',
+            'tags' => '["Initial tag"]',
+        ]);
+        $id = $post['id'];
+        $this->assertSame(['Initial tag'], $this->toolData('get_post', ['id' => $id])['tags']);
+        foreach ([json_encode($tags, JSON_THROW_ON_ERROR), implode(' | ', $tags)] as $input) {
+            $this->toolData('edit_post', ['id' => $id, 'tags' => $input]);
+            $job = $this->toolData('get_post', ['id' => $id]);
+            $this->assertEqualsCanonicalizing($tags, $job['tags']);
+            $this->assertSame('draft', $job['status']);
+            $this->assertSame('NLC India Limited', $job['category']);
+            $this->assertSame('JobPosting', $job['schema_type']);
+            $this->toolData('edit_post', ['id' => $id, 'tags' => '[]']);
+            $this->assertSame([], $this->toolData('get_post', ['id' => $id])['tags']);
+        }
+    }
+
+    public function test_invalid_text_tag_lists_leave_existing_tags_and_status_untouched(): void
+    {
+        $this->withToken($this->issue('write'));
+        $post = $this->toolData('create_post', ['title' => 'Apprentice', 'tags' => ['Original']]);
+        foreach ([
+            '', '["broken | JSON"', '{"0":"Design"}', '[42]', '[["Design"]]', '[""]',
+            'Design | | Engineering', '["One, Two"]', '["'.str_repeat('x', 256).'"]',
+            json_encode(array_fill(0, 21, 'Tag')), implode('|', array_fill(0, 21, 'Tag')),
+            str_repeat('a', 250).' | '.str_repeat('b', 250),
+        ] as $input) {
+            $this->callTool('edit_post', ['id' => $post['id'], 'tags' => $input, 'status' => 'published'])
+                ->assertOk()->assertJsonPath('result.isError', true);
+        }
+        $unchanged = $this->toolData('get_post', ['id' => $post['id']]);
+        $this->assertSame(['Original'], $unchanged['tags']);
+        $this->assertSame('draft', $unchanged['status']);
+    }
+
     public function test_invalid_post_metadata_is_rejected_before_writing(): void
     {
         $this->withToken($this->issue('write'));
