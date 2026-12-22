@@ -2,13 +2,17 @@
 
 namespace App\Cms\Mcp;
 
+use App\Cms\Seo\SeoManager;
 use App\Cms\Support\HtmlSanitizer;
+use App\Models\Category;
 use App\Models\McpToken;
 use App\Models\Post;
+use App\Models\Tag;
 use BadMethodCallException;
 use DomainException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class PostTools
 {
@@ -18,20 +22,40 @@ class PostTools
 
     public function definitions(bool $canWrite): array
     {
-        $id = ['type' => 'integer', 'minimum' => 1];
+        $id = ['type' => 'integer', 'minimum' => 1, 'description' => 'Post ID returned by create_post or list_posts.'];
         $fields = [
-            'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 190],
-            'excerpt' => ['type' => 'string', 'maxLength' => 1000],
-            'content' => ['type' => 'string', 'description' => 'Post body as HTML.'],
-            'status' => ['type' => 'string', 'enum' => ['draft', 'published']],
+            'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 190, 'description' => 'Post title or job title.'],
+            'excerpt' => ['type' => 'string', 'maxLength' => 1000, 'description' => 'Short summary for listings.'],
+            'content' => ['type' => 'string', 'description' => 'Post body as sanitised HTML. Include any application link here.'],
+            'category' => [
+                'type' => 'string', 'maxLength' => 190,
+                'description' => 'Blog category name (employer for Jobline). Created if missing. Send "" to remove.',
+            ],
+            'schema_type' => [
+                'type' => 'string', 'enum' => [...array_keys(SeoManager::SCHEMA_TYPES), ''],
+                'description' => 'SEO schema type. Use JobPosting for Jobline. Send "" to restore the default.',
+            ],
+            'featured_image' => [
+                'type' => 'string', 'maxLength' => 255,
+                'description' => 'HTTP or HTTPS image URL or relative CMS media path. Use a company logo for jobs. Send "" to remove.',
+            ],
+            'tags' => [
+                'type' => 'array', 'maxItems' => 20,
+                'items' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
+                'description' => 'Replaces all tags. Missing tags are created. Send [] to clear. No commas within tags, 500 characters total including separators. Jobline uses Country: India, City: Kochi, Work: Hybrid, Type: Full-time, Level: Senior, Salary: 1200000 and plain skill names.',
+            ],
+            'status' => [
+                'type' => 'string', 'enum' => ['draft', 'published'],
+                'description' => 'Defaults to draft on creation. Use published to make the post public.',
+            ],
         ];
         $tools = [
             $this->tool('list_posts', 'Find blog posts, newest ID first. Supply before_id from the previous response to continue.', [
-                'search' => ['type' => 'string', 'maxLength' => 190],
-                'before_id' => $id,
-                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50],
+                'search' => ['type' => 'string', 'maxLength' => 190, 'description' => 'Search the title, excerpt and body.'],
+                'before_id' => ['description' => 'Use the cursor from the previous response to load older posts.'] + $id,
+                'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'description' => 'Posts per page. Defaults to 20.'],
             ]),
-            $this->tool('get_post', 'Read the post body, excerpt and publication details by ID.', ['id' => $id], ['id']),
+            $this->tool('get_post', 'Read the body, excerpt, category, schema type, featured image, tags and publication details by ID.', ['id' => $id], ['id']),
             $this->tool('analyze_posts', 'Get lifetime views and post counts by status, or pass an ID for views, reading time and SEO metadata for one post.', ['id' => $id]),
         ];
         if ($canWrite) {
@@ -64,7 +88,7 @@ class PostTools
 
         return match ($name) {
             'list_posts' => $this->listPosts($args),
-            'get_post' => $this->post($args['id'])->only([...self::SUMMARY, 'excerpt', 'content']),
+            'get_post' => $this->details($this->post($args['id'])),
             'analyze_posts' => $this->analyze($args['id'] ?? null),
             'create_post', 'edit_post' => $this->save($args, $token),
         };
@@ -84,6 +108,10 @@ class PostTools
             }
             if ($rule['type'] === 'integer') {
                 $valid = is_int($value) && $value >= $rule['minimum'] && $value <= ($rule['maximum'] ?? PHP_INT_MAX);
+            } elseif ($key === 'tags') {
+                $this->validateTags($value, $rule);
+
+                continue;
             } else {
                 $valid = is_string($value)
                     && mb_strlen(trim($value)) >= ($rule['minLength'] ?? 0)
@@ -93,6 +121,23 @@ class PostTools
             if (! $valid) {
                 throw new DomainException("Invalid value for {$key}. Check the tool's input schema.");
             }
+        }
+    }
+
+    private function validateTags(mixed $tags, array $rule): void
+    {
+        if (! is_array($tags) || ! array_is_list($tags) || count($tags) > $rule['maxItems']) {
+            throw new DomainException("Supply tags as a list of up to {$rule['maxItems']} strings.");
+        }
+        $maxLength = $rule['items']['maxLength'];
+        foreach ($tags as $tag) {
+            if (! is_string($tag) || trim($tag) === '' || mb_strlen($tag) > $maxLength || str_contains($tag, ',')) {
+                throw new DomainException("Each tag must be a non-empty string without commas, up to {$maxLength} characters.");
+            }
+        }
+        // The post editor loads these names into one comma-separated field.
+        if (mb_strlen(implode(', ', $tags)) > 500) {
+            throw new DomainException('Tags must fit in 500 characters including separators.');
         }
     }
 
@@ -110,6 +155,31 @@ class PostTools
     private function post(int $id): Post
     {
         return Post::find($id) ?? throw new DomainException('Post not found.');
+    }
+
+    private function details(Post $post): array
+    {
+        return $post->only([...self::SUMMARY, 'excerpt', 'content', 'schema_type', 'featured_image']) + [
+            'category' => $post->category?->name,
+            'tags' => $post->tags->pluck('name')->all(),
+        ];
+    }
+
+    private function image(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+        if (Str::startsWith($value, ['http://', 'https://']) && filter_var($value, FILTER_VALIDATE_URL)) {
+            return $value;
+        }
+        if (! str_starts_with($value, 'http') && preg_match('~^[\pL\pN._ /-]+$~uD', $value)
+            && ! array_intersect(explode('/', $value), ['', '.', '..'])) {
+            return $value;
+        }
+
+        throw new DomainException('Use an HTTP(S) image URL or a relative media path for featured_image.');
     }
 
     private function analyze(?int $id): array
@@ -135,6 +205,12 @@ class PostTools
         if (array_key_exists('content', $fields)) {
             $fields['content'] = $this->sanitizer->clean($fields['content']);
         }
+        if (isset($fields['featured_image'])) {
+            $fields['featured_image'] = $this->image($fields['featured_image']);
+        }
+        if (($fields['schema_type'] ?? null) === '') {
+            $fields['schema_type'] = null;
+        }
 
         return DB::transaction(function () use ($args, $fields, $token) {
             if (isset($args['id'])) {
@@ -144,11 +220,25 @@ class PostTools
                 $post = new Post(['author_id' => $token->user_id, 'status' => 'draft']);
                 $action = 'created';
             }
+            if (isset($fields['category'])) {
+                $name = trim(Arr::pull($fields, 'category'));
+                $fields['category_id'] = $name === '' ? null : Category::firstOrCreate([
+                    'type' => Category::TYPE_BLOG, 'name' => $name,
+                ])->id;
+            }
+            $tags = Arr::pull($fields, 'tags');
             // Publishing an old scheduled draft should make it visible immediately.
             if (($fields['status'] ?? null) === 'published' && $post->published_at?->isFuture()) {
                 $post->published_at = now();
             }
             $post->fill($fields)->save();
+            if ($tags !== null) {
+                $ids = [];
+                foreach (array_unique(array_map('trim', $tags)) as $name) {
+                    $ids[] = Tag::firstOrCreate(['name' => $name])->id;
+                }
+                $post->tags()->sync($ids);
+            }
             activity("post.{$action}", "MCP client {$token->name} {$action} the post.", $post, ['mcp_token_id' => $token->id]);
 
             return $post->only(self::SUMMARY);

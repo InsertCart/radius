@@ -15,7 +15,7 @@
         <div class="mb-6 rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5">
             <h2 class="text-sm font-semibold text-emerald-900">Credentials for {{ $credentials['name'] }}</h2>
             <p class="mt-1 text-xs text-emerald-800">
-                Copy the secret into your app now and keep it out of version control. It is not shown again,
+                Store this secret now. Keep draft server credentials on your server. It is not shown again,
                 and it cannot be recovered — only replaced.
             </p>
 
@@ -145,15 +145,6 @@
                         </div>
 
                         <div class="flex shrink-0 flex-wrap items-center gap-2">
-                            <form method="POST" action="{{ route('admin.api.apps.drafts', $client) }}">
-                                @csrf
-                                @method('PATCH')
-                                <input type="hidden" name="can_create_drafts" value="{{ $client->can_create_drafts ? 0 : 1 }}">
-                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50">
-                                    {{ $client->can_create_drafts ? 'Revoke draft access' : 'Allow draft creation' }}
-                                </button>
-                            </form>
-
                             <form method="POST" action="{{ route('admin.api.apps.secret', $client) }}"
                                   onsubmit="return confirm('Generate a new secret? Every build still using the old one stops working immediately.')">
                                 @csrf

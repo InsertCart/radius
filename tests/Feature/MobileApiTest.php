@@ -599,18 +599,19 @@ class MobileApiTest extends TestCase
             ->assertDontSee($credentials['secret']);
     }
 
-    public function test_only_an_admin_can_grant_and_revoke_an_apps_draft_permission(): void
+    public function test_only_an_admin_can_issue_a_separate_draft_server_key(): void
     {
         $this->enableApi();
-        $url = route('admin.api.apps.drafts', $this->client);
+        $url = route('admin.api.apps.store');
+        $registration = ['name' => 'Editorial server', 'platform' => ApiClient::DRAFT_SERVER];
         $editor = $this->customer(['role' => User::ROLE_EDITOR]);
         $admin = $this->customer(['email' => 'admin@example.test', 'role' => User::ROLE_ADMIN]);
 
-        $this->actingAs($editor)->patch($url, ['can_create_drafts' => 1])->assertForbidden();
-        $this->assertFalse($this->client->refresh()->can_create_drafts);
-        $this->actingAs($admin)->patch($url, ['can_create_drafts' => 1])->assertRedirect();
-        $this->assertTrue($this->client->refresh()->can_create_drafts);
-        $this->patch($url, ['can_create_drafts' => 0])->assertRedirect();
+        $this->actingAs($editor)->post($url, $registration)->assertForbidden();
+        $this->actingAs($admin)->post($url, $registration)->assertRedirect()->assertSessionHas('credentials');
+        $writer = ApiClient::where('client_id', session('credentials.client_id'))->firstOrFail();
+        $this->assertTrue($writer->can_create_drafts);
+        $this->assertNotSame($this->client->client_id, $writer->client_id);
         $this->assertFalse($this->client->refresh()->can_create_drafts);
     }
 

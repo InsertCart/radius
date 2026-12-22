@@ -50,7 +50,7 @@ class SiteController extends ApiController
             // What this app may call. An app reads this instead of hard-coding
             // assumptions, so switching the shop off in the admin panel makes
             // the shop tab disappear rather than fail.
-            'features' => $this->api->enabledFeatures(),
+            'features' => array_values(array_diff($this->api->enabledFeatures(), ['post_drafts'])),
 
             'account' => [
                 'registration_open' => (bool) setting('registration_enabled', true)

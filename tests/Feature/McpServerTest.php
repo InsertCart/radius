@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\McpToken;
 use App\Models\Post;
 use App\Models\User;
@@ -105,5 +106,71 @@ class McpServerTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'post.updated', 'user_id' => $this->admin->id]);
         $this->admin->update(['status' => 'suspended']);
         $this->rpc('tools/list')->assertUnauthorized();
+    }
+
+    public function test_admin_example_creates_a_job_and_partial_edits_preserve_its_metadata(): void
+    {
+        $this->withToken($this->issue('write'));
+        $page = $this->get(route('admin.mcp.index'))->assertOk()->assertSee('Posting parameters');
+        $tools = $this->rpc('tools/list')->assertOk()->json('result.tools');
+        foreach ($tools as $tool) {
+            $page->assertSee($tool['name']);
+            foreach (array_keys($tool['inputSchema']['properties']) as $parameter) {
+                $page->assertSee('>'.$parameter.'</code>', false);
+            }
+        }
+
+        // Use the exact JSON the admin copies, so the example cannot silently drift.
+        $this->assertSame(1, preg_match('/<textarea[^>]*x-ref="example"[^>]*>(.*?)<\/textarea>/s', $page->getContent(), $match));
+        $example = json_decode(html_entity_decode($match[1]), true, flags: JSON_THROW_ON_ERROR);
+        Category::create(['type' => Category::TYPE_SHOP, 'name' => $example['category']]);
+        $created = $this->toolData('create_post', $example);
+        $id = $created['id'];
+        $this->assertSame('draft', $created['status']);
+        $this->assertSame(Category::TYPE_BLOG, Post::findOrFail($id)->category->type);
+        $this->toolData('edit_post', ['id' => $id, 'status' => 'published']);
+        $job = $this->toolData('get_post', ['id' => $id]);
+        $this->assertSame('published', $job['status']);
+        $this->assertSame('JobPosting', $job['schema_type']);
+        $this->assertSame($example['category'], $job['category']);
+        $this->assertSame($example['featured_image'], $job['featured_image']);
+        $this->assertStringContainsString('href="https://example.com/apply"', $job['content']);
+        $this->assertEqualsCanonicalizing($example['tags'], $job['tags']);
+
+        $this->toolData('create_post', $example);
+        $this->assertDatabaseCount('categories', 2);
+        $this->assertDatabaseCount('tags', count($example['tags']));
+        $this->toolData('edit_post', [
+            'id' => $id, 'tags' => [' Figma ', 'Figma', 'Work: Remote'],
+            'featured_image' => 'uploads/logo.png', 'schema_type' => 'BlogPosting', 'category' => 'News',
+        ]);
+        $edited = $this->toolData('get_post', ['id' => $id]);
+        $this->assertEqualsCanonicalizing(['Figma', 'Work: Remote'], $edited['tags']);
+        $this->assertSame('uploads/logo.png', $edited['featured_image']);
+        $this->assertSame('BlogPosting', $edited['schema_type']);
+        $this->assertSame('News', $edited['category']);
+        $this->toolData('edit_post', ['id' => $id, 'category' => '', 'tags' => [], 'featured_image' => '', 'schema_type' => '']);
+        $cleared = $this->toolData('get_post', ['id' => $id]);
+        $this->assertSame([], $cleared['tags']);
+        $this->assertNull($cleared['category']);
+        $this->assertNull($cleared['schema_type']);
+        $this->assertNull($cleared['featured_image']);
+    }
+
+    public function test_invalid_post_metadata_is_rejected_before_writing(): void
+    {
+        $this->withToken($this->issue('write'));
+        foreach ([
+            ['schema_type' => 'Unknown'], ['category' => 42], ['category' => str_repeat('x', 191)],
+            ['featured_image' => 'javascript:alert(1)'], ['featured_image' => '../private/image.png'],
+            ['tags' => 'Design'], ['tags' => [42]], ['tags' => [' ']], ['tags' => ['Work: Remote, Type: Contract']],
+            ['tags' => array_fill(0, 21, 'Tag')], ['tags' => [str_repeat('x', 250), str_repeat('y', 250)]],
+        ] as $invalid) {
+            $this->callTool('create_post', $invalid + ['title' => 'Designer', 'category' => 'Employer'])
+                ->assertOk()->assertJsonPath('result.isError', true);
+        }
+        $this->assertDatabaseCount('posts', 0);
+        $this->assertDatabaseCount('categories', 0);
+        $this->assertDatabaseCount('tags', 0);
     }
 }

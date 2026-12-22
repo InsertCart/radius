@@ -141,10 +141,20 @@ return [
             'auth' => 'none',
             'endpoints' => [
                 'GET /posts' => 'Published posts, newest first, paginated.',
-                'POST /posts' => 'Create a draft with a title and optional HTML content, slug and excerpt. Requires draft creation access for this app.',
                 'GET /posts/{slug}' => 'One post with its body, author and tags.',
                 'GET /post-categories' => 'Blog categories.',
                 'GET /post-tags' => 'Tags in use.',
+            ],
+        ],
+
+        'post_drafts' => [
+            'name' => 'Create draft posts',
+            'description' => 'Accept drafts from a server integration. Register a separate Draft server key under Apps and keep it on your server.',
+            'module' => 'blog',
+            'default' => false,
+            'auth' => 'none',
+            'endpoints' => [
+                'POST /post-drafts' => 'Create an unpublished draft with a title and optional HTML content, slug and excerpt.',
             ],
         ],
 

@@ -247,14 +247,26 @@ class MobileApiEndpointsTest extends TestCase
 
     public function test_only_an_authorized_app_can_create_an_unpublished_draft(): void
     {
-        $url = '/api/v1/posts';
+        $url = '/api/v1/post-drafts';
+        $posts = '/api/v1/posts';
         $draft = [
             'title' => 'Hindi Scan API draft test',
             'content' => '<p data-private="remove">Draft body</p>',
         ];
         $this->postJson($url, $draft)->assertUnauthorized();
-        $this->withHeaders($this->h())->postJson($url, $draft)->assertForbidden();
+        // Older installations could grant a mobile key draft access.
         $this->client->forceFill(['can_create_drafts' => true])->save();
+        $features = $this->withHeaders($this->h())->getJson('/api/v1/site')->assertOk()->json('data.features');
+        $this->assertNotContains('post_drafts', $features);
+        $this->postJson($posts, $draft)->assertStatus(405);
+        $this->postJson($url, $draft)->assertForbidden()->assertJsonPath('error', 'draft_access_required');
+        [$writer, $secret] = ApiClient::issue('Editorial server', ApiClient::DRAFT_SERVER);
+        $this->withHeaders(['X-Api-Key' => $writer->client_id, 'X-Api-Secret' => $secret]);
+        $this->getJson($posts)->assertForbidden()->assertJsonPath('error', 'draft_key_only');
+
+        api()->seedDefaults();
+        $this->postJson($url, $draft)->assertNotFound()->assertJsonPath('error', 'feature_disabled');
+        api()->saveFeatures(['post_drafts']);
 
         $this->postJson($url, $draft + ['status' => 'published'])
             ->assertUnprocessable()->assertJsonValidationErrors('status');
@@ -267,8 +279,13 @@ class MobileApiEndpointsTest extends TestCase
             'id' => $response->json('data.id'), 'status' => 'draft',
             'content' => '<p>Draft body</p>', 'published_at' => null,
         ]);
-        $this->getJson($url)->assertOk()->assertJsonCount(0, 'data');
-        $this->getJson($url.'/'.$response->json('data.slug'))->assertNotFound();
+        $this->withHeaders($this->h())->getJson($posts)->assertNotFound()->assertJsonPath('error', 'feature_disabled');
+        api()->saveFeatures(['posts']);
+        $this->getJson($posts)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($posts.'/'.$response->json('data.slug'))->assertNotFound();
+        $this->withHeaders(['X-Api-Key' => $writer->client_id, 'X-Api-Secret' => $secret])
+            ->postJson($url, $draft)->assertNotFound()->assertJsonPath('error', 'feature_disabled');
+        $this->assertDatabaseCount('posts', 1);
     }
 
     public function test_posts_index_show_categories_tags(): void

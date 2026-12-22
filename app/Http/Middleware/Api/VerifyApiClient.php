@@ -60,6 +60,10 @@ class VerifyApiClient
             return $this->refuse($problem, 401, 'bad_credentials');
         }
 
+        if ($client->platform === ApiClient::DRAFT_SERVER && ! $request->routeIs('api.v1.post-drafts.store')) {
+            return $this->refuse('This key is limited to draft creation.', 403, 'draft_key_only');
+        }
+
         $client->touchUsage($request->ip());
 
         // Handed to the controllers: the token a sign-in issues belongs to

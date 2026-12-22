@@ -269,7 +269,6 @@ Route::prefix(config('cms.admin_prefix', 'admin'))
                 Route::post('apps', [ApiController::class, 'storeClient'])->name('apps.store');
                 Route::post('apps/{client}/secret', [ApiController::class, 'regenerateSecret'])->name('apps.secret');
                 Route::patch('apps/{client}/toggle', [ApiController::class, 'toggleClient'])->name('apps.toggle');
-                Route::patch('apps/{client}/drafts', [ApiController::class, 'updateDraftPermission'])->name('apps.drafts');
                 Route::delete('apps/{client}', [ApiController::class, 'destroyClient'])->name('apps.destroy');
 
                 Route::delete('sessions', [ApiController::class, 'revokeAllTokens'])->name('sessions.revoke-all');

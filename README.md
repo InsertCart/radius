@@ -133,6 +133,11 @@ Read-only tokens can search, read and analyse all blog posts, including drafts.
 The analysis tool returns post counts and lifetime views by status, or reading
 time, views and SEO metadata for an individual post. Write-enabled tokens can
 also create, edit and publish posts. New posts default to draft.
+The MCP server screen lists every tool parameter and includes a copyable
+Jobline example. Both write tools accept a blog category name, schema type,
+featured image URL or media path, and a list of tags. Missing categories and
+tags are created. Omit tags to keep them on edit or send an empty list to
+clear them. Use `get_post` to check the saved values before publishing.
 Revoke individual tokens on the same admin screen.
 
 ## Mobile API

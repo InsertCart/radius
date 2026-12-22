@@ -23,7 +23,7 @@ class ApiClient extends Model
 {
     protected $fillable = [
         'name', 'platform', 'client_id', 'secret', 'secret_hint',
-        'enabled', 'created_by',
+        'enabled', 'created_by', 'can_create_drafts',
     ];
 
     protected $hidden = ['secret'];
@@ -40,11 +40,14 @@ class ApiClient extends Model
         ];
     }
 
+    public const DRAFT_SERVER = 'draft_server';
+
     public const PLATFORMS = [
         'mobile' => 'Mobile app (iOS & Android)',
         'ios' => 'iOS app',
         'android' => 'Android app',
         'other' => 'Something else',
+        self::DRAFT_SERVER => 'Draft server (draft creation only)',
     ];
 
     // Relationships -------------------------------------------------------
@@ -89,6 +92,7 @@ class ApiClient extends Model
             'secret_hint' => substr($secret, -4),
             'enabled' => true,
             'created_by' => $createdBy,
+            'can_create_drafts' => $platform === self::DRAFT_SERVER,
         ]);
 
         return [$client, $secret];

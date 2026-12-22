@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Cms\Api\Resource;
 use App\Cms\Support\HtmlSanitizer;
 use App\Http\Controllers\Api\ApiController;
+use App\Models\ApiClient;
 use App\Models\Category;
 use App\Models\Comment;
 use App\Models\Post;
@@ -44,8 +45,8 @@ class PostController extends ApiController
     public function storeDraft(Request $request, HtmlSanitizer $sanitizer): JsonResponse
     {
         $client = $this->client($request);
-        if (! $client->can_create_drafts) {
-            return $this->fail('This app needs draft creation access.', 403, 'draft_access_required');
+        if ($client->platform !== ApiClient::DRAFT_SERVER || ! $client->can_create_drafts) {
+            return $this->fail('Use a dedicated draft server key.', 403, 'draft_access_required');
         }
 
         $fields = $request->validate([
