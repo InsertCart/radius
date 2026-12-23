@@ -130,6 +130,12 @@ class PostResource extends TransferResource
         $post->author_id = $context->author($record['author'] ?? null) ?? $post->author_id;
 
         $this->applyTimestamps($post, $record);
+
+        // Moving content between sites is not news to anybody's subscribers.
+        if ($post->status === 'published') {
+            $post->skipNotification();
+        }
+
         $post->save();
 
         $post->tags()->sync($this->tags($record['tags'] ?? []));

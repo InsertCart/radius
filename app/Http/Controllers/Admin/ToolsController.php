@@ -147,6 +147,11 @@ class ToolsController extends Controller
             return back()->with('warning', 'No devices are registered yet. Allow notifications on the site first.');
         }
 
+        if ($result['sent'] === 0) {
+            return back()->with('error',
+                "Firebase accepted none of the {$result['failed']} notification(s). The reason is in storage/logs/laravel.log.");
+        }
+
         return back()->with('status', "Push sent to {$result['sent']} device(s); {$result['failed']} failed.");
     }
 }

@@ -51,7 +51,7 @@ class PostTools
             ],
             'status' => [
                 'type' => 'string', 'enum' => ['draft', 'published'],
-                'description' => 'Defaults to draft on creation. Use published to make the post public.',
+                'description' => 'Defaults to draft on creation. Use published to make the post public. The first time a post is published, push subscribers are notified if the site has that switched on.',
             ],
         ];
         $tools = [

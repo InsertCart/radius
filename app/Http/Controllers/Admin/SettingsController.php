@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Cms\Embeds\EmbedRegistry;
+use App\Cms\Firebase\FirebaseManager;
 use App\Cms\Mail\MailConfigurator;
 use App\Cms\Search\SearchManager;
 use App\Cms\Seo\SeoManager;
@@ -48,6 +49,7 @@ class SettingsController extends Controller
             'optionSets' => $this->optionSets(),
             'mailStatus' => $group === 'mail' ? $this->mailStatus() : null,
             'searchStatus' => $group === 'search' ? $this->searchStatus() : null,
+            'pushStatus' => $group === 'firebase' ? app(FirebaseManager::class)->status() : null,
         ]);
     }
 

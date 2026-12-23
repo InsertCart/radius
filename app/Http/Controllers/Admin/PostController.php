@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Cms\Firebase\PostNotifier;
 use App\Cms\Support\HtmlSanitizer;
 use App\Http\Controllers\Admin\Concerns\HandlesSeoFields;
 use App\Http\Controllers\Controller;
@@ -106,6 +107,11 @@ class PostController extends Controller
                 }
                 $post->setCategoryIds($ids);
             }
+            // Only when the box was shown and unticked. A draft stays
+            // undecided until somebody publishes it.
+            if ($post->status === 'published' && ! $request->boolean('notify_subscribers', true)) {
+                $post->skipNotification();
+            }
             $post->save();
             $post->tags()->sync($this->resolveTags($request));
         });
@@ -126,6 +132,7 @@ class PostController extends Controller
             'published_at' => ['nullable', 'date'],
             'is_featured' => ['nullable', 'boolean'],
             'allow_comments' => ['nullable', 'boolean'],
+            'notify_subscribers' => ['nullable', 'boolean'],
             'tags' => ['nullable', 'string', 'max:500'],
         ], $this->seoRules());
     }
@@ -181,6 +188,7 @@ class PostController extends Controller
             'categories' => $categories,
             'checked' => $checked,
             'schemaTypes' => $this->schemaTypes(),
+            'canNotify' => $post->notified_at === null && app(PostNotifier::class)->isEnabled(),
             'tagList' => $post->exists ? $post->tags->pluck('name')->implode(', ') : '',
         ];
     }

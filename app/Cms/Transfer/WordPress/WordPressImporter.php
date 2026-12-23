@@ -427,6 +427,12 @@ class WordPressImporter
         $post->setCategoryIds($this->postCategories($item));
         $post->author_id = $this->author($item, $context);
         $post->created_at = $this->date($item['date']) ?? now();
+
+        // Moving content between sites is not news to anybody's subscribers.
+        if ($status === 'published') {
+            $post->skipNotification();
+        }
+
         $post->save();
 
         $tags = $this->termSlugs($item, 'post_tag');

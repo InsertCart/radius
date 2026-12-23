@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Cms\Firebase\PostNotifier;
 use App\Cms\Search\Concerns\IsSearchable;
 use App\Cms\Search\Contracts\Searchable;
 use App\Models\Concerns\FlushesPublicCache;
@@ -37,6 +38,7 @@ class Post extends Model implements Searchable
     {
         return [
             'published_at' => 'datetime',
+            'notified_at' => 'datetime',
             'is_featured' => 'boolean',
             'allow_comments' => 'boolean',
             'noindex' => 'boolean',
@@ -55,6 +57,8 @@ class Post extends Model implements Searchable
                 $post->published_at = now();
             }
         });
+
+        static::saved(fn (self $post) => app(PostNotifier::class)->postSaved($post));
     }
 
     /** Persist memberships before the saved event refreshes the search index. */
@@ -217,6 +221,15 @@ class Post extends Model implements Searchable
     {
         return $this->status === 'published'
             && (is_null($this->published_at) || $this->published_at->isPast());
+    }
+
+    /**
+     * Settle this post's "new post" notification without sending one. Set
+     * before saving, by importers and by an author who unticked the box.
+     */
+    public function skipNotification(): void
+    {
+        $this->notified_at ??= now();
     }
 
     protected function seoDefaultSchemaType(): ?string

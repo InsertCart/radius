@@ -3,9 +3,12 @@
 namespace App\Cms\Firebase;
 
 use App\Models\PushDevice;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\LazyCollection;
 
 /**
  * Firebase integration: client SDK config for the browser, and server-side
@@ -20,6 +23,9 @@ class FirebaseManager
 {
     private const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
     private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+    /** Requests in flight at once while sending. */
+    private const BATCH = 50;
 
     public function isEnabled(): bool
     {
@@ -44,11 +50,10 @@ class FirebaseManager
         ]);
     }
 
+    /** The four values Firebase Messaging refuses to start without. */
     public function isClientConfigured(): bool
     {
-        $config = $this->clientConfig();
-
-        return filled($config['apiKey'] ?? null) && filled($config['projectId'] ?? null);
+        return ! array_diff(['apiKey', 'projectId', 'messagingSenderId', 'appId'], array_keys($this->clientConfig()));
     }
 
     public function vapidKey(): ?string
@@ -91,7 +96,10 @@ class FirebaseManager
             return null;
         }
 
-        return Cache::remember('firebase.access_token', now()->addMinutes(50), function () use ($account) {
+        // Keyed on the account, so a replaced file takes effect at once.
+        $key = 'firebase.access_token.'.sha1($account['client_email'].$account['private_key']);
+
+        return Cache::remember($key, now()->addMinutes(50), function () use ($account) {
             $jwt = $this->signJwt($account);
 
             if (blank($jwt)) {
@@ -129,7 +137,7 @@ class FirebaseManager
         $payload = $this->base64Url(json_encode($header)).'.'.$this->base64Url(json_encode($claims));
         $signature = '';
 
-        if (! openssl_sign($payload, $signature, $account['private_key'], OPENSSL_ALGO_SHA256)) {
+        if (! @openssl_sign($payload, $signature, $account['private_key'], OPENSSL_ALGO_SHA256)) {
             Log::warning('[firebase] Could not sign the service-account JWT. Check the private key.');
 
             return null;
@@ -150,42 +158,106 @@ class FirebaseManager
      *
      * @return bool True when FCM accepted the message.
      */
-    public function sendToToken(string $token, string $title, string $body, array $data = [], ?string $link = null): bool
+    public function sendToToken(string $token, string $title, string $body, array $data = [], ?string $link = null, ?string $image = null): bool
+    {
+        return $this->sendToDevices([$token], $title, $body, $data, $link, $image)['sent'] === 1;
+    }
+
+    /**
+     * Send to many devices. FCM v1 has no true multicast - it is one request
+     * per device - so they go out in concurrent batches.
+     *
+     * @return array{sent: int, failed: int}
+     */
+    public function sendToDevices(iterable $devices, string $title, string $body, array $data = [], ?string $link = null, ?string $image = null): array
+    {
+        $result = ['sent' => 0, 'failed' => 0];
+        $message = $this->message($title, $body, $data, $link, $image);
+
+        foreach (LazyCollection::make($devices)->chunk(self::BATCH) as $batch) {
+            $tokens = $batch
+                ->map(fn ($device) => $device instanceof PushDevice ? $device->token : (string) $device)
+                ->values()
+                ->all();
+
+            foreach ($this->sendBatch($tokens, $message) as $delivered) {
+                $result[$delivered ? 'sent' : 'failed']++;
+            }
+        }
+
+        return $result;
+    }
+
+    /** Send to every registered device. */
+    public function broadcast(string $title, string $body, array $data = [], ?string $link = null, ?string $image = null): array
+    {
+        return $this->sendToDevices(PushDevice::lazyById(500), $title, $body, $data, $link, $image);
+    }
+
+    private function message(string $title, string $body, array $data, ?string $link, ?string $image): array
+    {
+        // Carried in the data as well, for apps and for pages that are open
+        // when the message lands: neither gets to see fcm_options.
+        if ($link) {
+            $data['link'] = $link;
+        }
+
+        return array_filter([
+            'notification' => ['title' => $title, 'body' => $body],
+            // FCM requires every data value to be a string.
+            'data' => array_map('strval', $data) ?: null,
+            'webpush' => array_filter([
+                'notification' => array_filter([
+                    'title' => $title,
+                    'body' => $body,
+                    // site_favicon_url() resolves against the media disk;
+                    // url() did not, so an uploaded favicon produced an
+                    // address that 404'd. Falls back to the shipped PNG.
+                    'icon' => filled(setting('site_favicon'))
+                        ? site_favicon_url()
+                        : brand_asset('push_icon'),
+                    'image' => $image,
+                ]),
+                // FCM rejects the whole message if this link is not HTTPS.
+                'fcm_options' => str_starts_with((string) $link, 'https://') ? ['link' => $link] : null,
+            ]),
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $tokens
+     * @return list<bool> Whether FCM accepted the message, per token.
+     */
+    private function sendBatch(array $tokens, array $message): array
     {
         $projectId = setting('firebase_project_id');
+        // Asked for per batch: it is cached, and a long send can outlive it.
         $accessToken = $this->accessToken();
 
         if (blank($projectId) || blank($accessToken)) {
-            return false;
+            return array_fill(0, count($tokens), false);
         }
 
-        $message = [
-            'message' => array_filter([
-                'token' => $token,
-                'notification' => ['title' => $title, 'body' => $body],
-                // FCM requires every data value to be a string.
-                'data' => array_map('strval', $data) ?: null,
-                'webpush' => array_filter([
-                    'notification' => array_filter([
-                        'title' => $title,
-                        'body' => $body,
-                        // site_favicon_url() resolves against the media disk;
-                        // url() did not, so an uploaded favicon produced an
-                        // address that 404'd. Falls back to the shipped PNG.
-                        'icon' => filled(setting('site_favicon'))
-                            ? site_favicon_url()
-                            : brand_asset('push_icon'),
-                    ]),
-                    'fcm_options' => $link ? ['link' => $link] : null,
-                ]) ?: null,
-            ]),
-        ];
+        $url = "https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send";
 
-        $response = Http::timeout(20)
-            ->withToken($accessToken)
-            ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", $message);
+        $responses = Http::pool(fn (Pool $pool) => array_map(
+            fn (string $token) => $pool->timeout(20)
+                ->withToken($accessToken)
+                ->post($url, ['message' => ['token' => $token] + $message]),
+            $tokens
+        ));
 
-        if ($response->failed()) {
+        return array_map(function (string $token, $response) {
+            if (! $response instanceof Response) {
+                Log::warning('[firebase] Push failed.', ['error' => $response instanceof \Throwable ? $response->getMessage() : 'No response']);
+
+                return false;
+            }
+
+            if ($response->successful()) {
+                return true;
+            }
+
             // 404 UNREGISTERED means the browser revoked the token; drop it so
             // the list does not fill with dead subscriptions.
             if ($response->status() === 404) {
@@ -195,35 +267,7 @@ class FirebaseManager
             Log::warning('[firebase] Push failed.', ['status' => $response->status(), 'body' => $response->json()]);
 
             return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Send to many devices. FCM v1 has no true multicast, so this loops; for
-     * large audiences a queued job should call this in batches.
-     *
-     * @return array{sent: int, failed: int}
-     */
-    public function sendToDevices(iterable $devices, string $title, string $body, array $data = [], ?string $link = null): array
-    {
-        $sent = 0;
-        $failed = 0;
-
-        foreach ($devices as $device) {
-            $token = $device instanceof PushDevice ? $device->token : (string) $device;
-
-            $this->sendToToken($token, $title, $body, $data, $link) ? $sent++ : $failed++;
-        }
-
-        return ['sent' => $sent, 'failed' => $failed];
-    }
-
-    /** Send to every registered device. */
-    public function broadcast(string $title, string $body, array $data = [], ?string $link = null): array
-    {
-        return $this->sendToDevices(PushDevice::cursor(), $title, $body, $data, $link);
+        }, $tokens, array_values($responses));
     }
 
     /** Register (or refresh) a browser's push token. */
@@ -244,10 +288,14 @@ class FirebaseManager
     /** What the admin panel shows about the current Firebase setup. */
     public function status(): array
     {
+        $account = $this->serviceAccount();
+
         return [
             'enabled' => $this->isEnabled(),
             'client_configured' => $this->isClientConfigured(),
-            'service_account' => $this->hasServiceAccount(),
+            'service_account' => $account !== null,
+            // A key from another project is refused by FCM on every send.
+            'project_matches' => $account === null || ($account['project_id'] ?? null) === setting('firebase_project_id'),
             'credentials_path' => $this->credentialsPath(),
             'vapid_key' => filled($this->vapidKey()),
             'devices' => PushDevice::count(),

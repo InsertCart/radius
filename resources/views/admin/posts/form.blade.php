@@ -55,6 +55,10 @@
 
                         <x-form.toggle name="is_featured" label="Feature this post" :checked="(bool) $post->is_featured" />
                         <x-form.toggle name="allow_comments" label="Allow comments" :checked="(bool) $post->allow_comments" />
+                        @if ($canNotify)
+                            <x-form.toggle name="notify_subscribers" label="Notify subscribers" :checked="true"
+                                           help="Sends one push notification when the post goes live. Posts dated more than a day ago are not announced." />
+                        @endif
                     </div>
 
                     <div class="mt-5 flex gap-2 border-t border-slate-100 pt-4">

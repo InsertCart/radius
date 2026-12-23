@@ -167,8 +167,23 @@
                 </x-admin.card>
             @endif
 
-            @if ($activeGroup === 'firebase')
+            @if ($activeGroup === 'firebase' && $pushStatus)
                 <x-admin.card title="Send a test notification" description="Goes to every registered device" class="mt-6">
+                    <ul class="mb-5 space-y-2 text-sm">
+                        @foreach ([
+                            [$pushStatus['enabled'], 'Firebase is switched on', 'Tick "Enable Firebase" above and save'],
+                            [$pushStatus['client_configured'], 'Web app settings are filled in', 'Fill in the Web API key, Project ID, Messaging sender ID and App ID above'],
+                            [$pushStatus['service_account'], 'Service-account file found', 'No readable service-account JSON at '.$pushStatus['credentials_path']],
+                            [$pushStatus['project_matches'], 'Service account belongs to this project', 'The service-account file is from a different Firebase project than the Project ID above'],
+                            [request()->isSecure() || in_array(request()->getHost(), ['localhost', '127.0.0.1'], true), 'Site is on HTTPS', 'Browsers only allow notifications on HTTPS'],
+                            [$pushStatus['devices'] > 0, $pushStatus['devices'].' registered '.Str::plural('device', $pushStatus['devices']), 'No devices yet. Open the site and choose "Allow" in the notification bar'],
+                        ] as [$ok, $good, $bad])
+                            <li class="flex items-start gap-2">
+                                <span @class(['mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', 'bg-emerald-500' => $ok, 'bg-rose-500' => ! $ok])></span>
+                                <span class="min-w-0 break-words {{ $ok ? 'text-slate-600' : 'text-rose-600' }}">{{ $ok ? $good : $bad }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
                     <form method="POST" action="{{ route('admin.tools.push.test') }}">
                         @csrf
                         <button class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">

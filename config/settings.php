@@ -186,6 +186,8 @@ return [
             'firebase_app_id' => ['type' => 'text', 'label' => 'App ID'],
             'firebase_measurement_id' => ['type' => 'text', 'label' => 'Measurement ID'],
             'firebase_vapid_key' => ['type' => 'text', 'label' => 'Web push VAPID key'],
+            'firebase_notify_posts' => ['type' => 'boolean', 'label' => 'Notify subscribers about new posts', 'default' => false,
+                'help' => 'Sends one notification per post when it is first published, from this panel or over MCP. Posts scheduled for later need the cron entry (php artisan schedule:run).'],
             'firebase_credentials_notice' => ['type' => 'notice', 'label' => 'Server credentials',
                 'help' => 'To send push notifications, upload your service-account JSON to storage/app/firebase/service-account.json, or point FIREBASE_CREDENTIALS in .env at its path.'],
         ],

@@ -145,8 +145,13 @@ Route::middleware('installed')->group(function () {
             ->name('push.register');
         // Served from the site root because a service worker can only control
         // pages at or below its own path.
-        Route::get('firebase-messaging-sw.js', [PushController::class, 'serviceWorker'])
+        //
+        // No .js in the address: many nginx setups answer *.js straight from
+        // disk, where this does not exist, and the worker 404s. The old
+        // address stays for browsers that registered it.
+        Route::get('push-worker', [PushController::class, 'serviceWorker'])
             ->name('push.sw');
+        Route::get('firebase-messaging-sw.js', [PushController::class, 'serviceWorker']);
     }
 
 });

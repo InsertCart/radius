@@ -62,19 +62,23 @@ class PushController extends Controller
         const messaging = firebase.messaging();
 
         messaging.onBackgroundMessage(function (payload) {
-            const notification = payload.notification || {};
+            // Firebase has already shown anything with a notification in it.
+            // Showing it again here would give the visitor two.
+            if (payload.notification) return;
 
-            self.registration.showNotification(notification.title || {$siteName}, {
-                body: notification.body || '',
-                icon: notification.icon || {$icon},
-                data: payload.data || {},
+            const data = payload.data || {};
+
+            return self.registration.showNotification(data.title || {$siteName}, {
+                body: data.body || '',
+                icon: {$icon},
+                data: data,
             });
         });
 
         self.addEventListener('notificationclick', function (event) {
             event.notification.close();
 
-            const link = (event.notification.data && event.notification.data.link) || '/';
+            const link = (event.notification.data && event.notification.data.link) || self.registration.scope;
             event.waitUntil(clients.openWindow(link));
         });
         JS;

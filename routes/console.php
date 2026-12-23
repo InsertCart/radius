@@ -17,6 +17,13 @@ Schedule::command('search:rebuild')
     ->when(fn () => search()->engineName() !== 'database')
     ->withoutOverlapping();
 
+// Tells push subscribers about scheduled posts as they go live. A post
+// published directly is announced on the spot and never waits for this.
+Schedule::call(fn () => app(\App\Cms\Firebase\PostNotifier::class)->sendDue())
+    ->name('post-notifications')
+    ->everyMinute()
+    ->withoutOverlapping();
+
 // Trims the admin activity log to the retention set under Settings → Advanced.
 // Without a cron entry the log tidies itself when an admin next acts instead.
 Schedule::call(fn () => \App\Models\ActivityLog::prune())
