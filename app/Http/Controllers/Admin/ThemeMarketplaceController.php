@@ -8,7 +8,6 @@ use App\Cms\Marketplace\MarketplaceInstaller;
 use App\Cms\Marketplace\MarketplaceItem;
 use App\Cms\Themes\ThemeInstallException;
 use App\Http\Controllers\Controller;
-use App\Models\Theme;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -34,15 +33,18 @@ class ThemeMarketplaceController extends Controller
         $catalog = $this->catalog->cached();
         $query = trim((string) $request->query('q', ''));
         $tag = trim((string) $request->query('tag', ''));
+        $items = $catalog?->search($query, $tag) ?? [];
 
         return view('admin.themes.marketplace.index', [
             'catalog' => $catalog,
-            'items' => $catalog?->search($query, $tag) ?? [],
+            'items' => $items,
+            // The installer's own answer, so a card never offers something
+            // that install() would then refuse.
+            'statuses' => collect($items)->mapWithKeys(fn (MarketplaceItem $item) => [$item->slug => $this->installer->status($item)]),
             'tags' => $catalog?->tags() ?? [],
             'query' => $query,
             'tag' => $tag,
             'error' => $catalog ? null : $this->catalog->lastError(),
-            'installed' => Theme::all()->keyBy('slug'),
             'lastChecked' => $this->catalog->lastCheckedAt(),
             'remoteImages' => (bool) config('marketplace.remote_images', true),
         ]);
@@ -60,12 +62,12 @@ class ThemeMarketplaceController extends Controller
         ]);
     }
 
-    public function install(string $slug): RedirectResponse
+    public function install(Request $request, string $slug): RedirectResponse
     {
         $item = $this->item($slug);
 
         try {
-            $result = $this->installer->install($item);
+            $result = $this->installer->install($item, confirmed: $request->boolean('replace'));
         } catch (MarketplaceException|ThemeInstallException $e) {
             // Both are written for site owners, so the message is safe to show.
             activity('theme.marketplace.rejected', "Could not install {$item->name} from the theme directory.",

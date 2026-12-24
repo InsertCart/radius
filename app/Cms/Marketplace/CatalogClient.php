@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\Log;
  *
  * What leaves the site is one GET for the catalogue, carrying the product name
  * and version as the user agent. No site address, no email, and no list of what
- * is installed. A site that never uses the marketplace never makes the request
- * at all: updates are only looked up for themes that were installed from it.
+ * is installed. A site with only the bundled themes, that never opens the
+ * marketplace, never makes the request at all: there is nothing to look up.
  */
 class CatalogClient
 {
@@ -177,12 +177,15 @@ class CatalogClient
     }
 
     /**
-     * Newer versions available for installed marketplace themes.
+     * Newer versions available for installed themes.
+     *
+     * A theme uploaded by hand is matched on its folder name, so an owner who
+     * installed a directory theme from its ZIP still hears about updates.
+     * Replacing one asks first: see MarketplaceInstaller::status().
      *
      * Asks the database first and only reads the catalogue when there is a
-     * marketplace theme to check, so this is safe to call from the sidebar on
-     * every page without making a site that never used the marketplace
-     * contact anybody.
+     * theme to check, so this is safe to call from the sidebar on every page
+     * without making a site that only has the bundled themes contact anybody.
      *
      * @return array<string, MarketplaceItem> keyed by installed theme slug
      */
@@ -192,7 +195,7 @@ class CatalogClient
             return [];
         }
 
-        $themes = Theme::where('source', Theme::SOURCE_MARKETPLACE)->whereNotNull('source_slug')->get();
+        $themes = Theme::all()->filter(fn (Theme $theme) => $theme->isFromMarketplace() || ! $theme->isBundled());
 
         if ($themes->isEmpty()) {
             return [];
@@ -207,7 +210,7 @@ class CatalogClient
         $updates = [];
 
         foreach ($themes as $theme) {
-            $item = $catalog->find($theme->source_slug);
+            $item = $catalog->find($theme->isFromMarketplace() ? $theme->source_slug : $theme->slug);
 
             if ($item && $item->isNewerThan((string) $theme->version)) {
                 $updates[$theme->slug] = $item;

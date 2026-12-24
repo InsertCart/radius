@@ -64,8 +64,8 @@
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             @foreach ($items as $item)
                 @php
-                    $local = $installed->get($item->slug);
-                    $fromDirectory = $local?->isFromMarketplace() && $local->source_slug === $item->slug;
+                    $status = $statuses[$item->slug];
+                    $canInstall = $item->isCompatible() && ! $status['blocked'] && (! $status['installed'] || $status['is_update']);
                 @endphp
                 <div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                     <a href="{{ route('admin.themes.marketplace.show', $item->slug) }}" class="block aspect-video bg-slate-100">
@@ -87,9 +87,9 @@
                                     v{{ $item->version }}@if ($item->author) &middot; {{ $item->author }} @endif
                                 </p>
                             </div>
-                            @if ($fromDirectory && $item->isNewerThan((string) $local->version))
-                                <x-admin.badge color="amber">Update</x-admin.badge>
-                            @elseif ($local)
+                            @if ($status['is_update'])
+                                <x-admin.badge color="amber">Update available</x-admin.badge>
+                            @elseif ($status['installed'])
                                 <x-admin.badge color="green">Installed</x-admin.badge>
                             @endif
                         </div>
@@ -103,14 +103,13 @@
                         @endunless
 
                         <div class="mt-auto flex gap-2 pt-4">
-                            @if ($item->isCompatible() && (! $local || ($fromDirectory && $item->isNewerThan((string) $local->version))))
-                                <form method="POST" action="{{ route('admin.themes.marketplace.install', $item->slug) }}"
-                                      onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Installing…';">
-                                    @csrf
-                                    <button class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700">
-                                        {{ $local ? 'Update' : 'Install' }}
-                                    </button>
-                                </form>
+                            @if ($canInstall)
+                                @include('admin.themes.marketplace.install-form', [
+                                    'label' => $status['is_update'] ? 'Update to '.$item->version : 'Install',
+                                    'busy' => $status['is_update'] ? 'Updating…' : 'Installing…',
+                                    'class' => 'rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700',
+                                    'confirm' => $status['confirm'],
+                                ])
                             @endif
                             <a href="{{ route('admin.themes.marketplace.show', $item->slug) }}"
                                class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50">Details</a>

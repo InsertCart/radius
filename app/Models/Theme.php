@@ -55,6 +55,17 @@ class Theme extends Model
         return $this->source === self::SOURCE_MARKETPLACE && filled($this->source_slug);
     }
 
+    /**
+     * Ships inside the CMS, and so is updated by CMS updates rather than from
+     * the theme directory. Read from the updater's own list, so the two can
+     * never both claim, or both ignore, the same theme.
+     */
+    public function isBundled(): bool
+    {
+        return $this->isDefault()
+            || in_array('themes/'.$this->slug, (array) config('updates.paths.merge', []), true);
+    }
+
     public function isDefault(): bool
     {
         return $this->slug === config('cms.themes.default');

@@ -21,7 +21,8 @@ use ZipArchive;
  * that must never loosen: only an administrator may use it, an archive must be
  * exactly the one the catalogue published, and a downloaded theme is scanned
  * exactly as an uploaded one is. They also pin its privacy promise - a site
- * that never uses the directory never contacts it.
+ * with only the bundled themes, that never opens the directory, never contacts
+ * it - and that a theme uploaded by hand is never replaced without asking.
  */
 class ThemeMarketplaceTest extends TestCase
 {
@@ -149,11 +150,19 @@ class ThemeMarketplaceTest extends TestCase
         app(CatalogClient::class)->flush();
     }
 
-    private function install(string $slug = 'aurora')
+    private function install(string $slug = 'aurora', array $data = [])
     {
         return $this->actingAs($this->admin())
             ->from(route('admin.themes.marketplace.index'))
-            ->post(route('admin.themes.marketplace.install', $slug));
+            ->post(route('admin.themes.marketplace.install', $slug), $data);
+    }
+
+    /** Puts a theme on the site the way an upload or FTP would. */
+    private function placeByHand(string $slug, string $name, string $version): void
+    {
+        File::copyDirectory(base_path('themes/default'), $this->themesPath.'/'.$slug);
+        File::put($this->themesPath.'/'.$slug.'/theme.json', json_encode(compact('name', 'slug', 'version')));
+        app(ThemeManager::class)->sync();
     }
 
     // -- Access -----------------------------------------------------------
@@ -182,8 +191,9 @@ class ThemeMarketplaceTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_a_site_that_never_used_the_directory_never_contacts_it(): void
+    public function test_a_site_with_only_bundled_themes_never_contacts_the_directory(): void
     {
+        $this->placeByHand('storefront', 'Storefront', '1.0.0');
         $this->publish($this->listing($this->themeArchive()));
 
         $this->actingAs($this->admin())->get(route('admin.dashboard'))->assertOk();
@@ -347,17 +357,93 @@ class ThemeMarketplaceTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->themesPath.'/aurora');
     }
 
-    public function test_a_theme_uploaded_by_hand_is_never_replaced_from_the_directory(): void
+    public function test_a_theme_uploaded_by_hand_is_not_replaced_without_confirmation(): void
     {
-        File::copyDirectory(base_path('themes/default'), $this->themesPath.'/aurora');
-        File::put($this->themesPath.'/aurora/theme.json', json_encode(['name' => 'My Aurora', 'slug' => 'aurora', 'version' => '0.1.0']));
-        app(ThemeManager::class)->sync();
-
+        $this->placeByHand('aurora', 'My Aurora', '0.1.0');
         $this->publish($this->listing($this->themeArchive('aurora', '5.0.0'), ['version' => '5.0.0']));
 
-        $this->install()->assertSessionHas('error', fn ($message) => str_contains($message, 'was not installed from the theme directory'));
+        $this->install()->assertSessionHas('error', fn ($message) => str_contains($message, 'needs your confirmation'));
 
         $this->assertSame('My Aurora', json_decode(File::get($this->themesPath.'/aurora/theme.json'), true)['name']);
+        $this->assertSame(Theme::SOURCE_MANUAL, Theme::where('slug', 'aurora')->value('source'));
+    }
+
+    public function test_a_theme_uploaded_by_hand_is_offered_the_update_on_every_screen(): void
+    {
+        $this->placeByHand('aurora', 'My Aurora', '0.1.0');
+        $this->publish($this->listing($this->themeArchive('aurora', '5.0.0'), ['version' => '5.0.0']));
+
+        foreach ([
+            route('admin.themes.index'),
+            route('admin.themes.marketplace.index'),
+            route('admin.themes.marketplace.show', 'aurora'),
+        ] as $screen) {
+            $this->actingAs($this->admin())->get($screen)
+                ->assertOk()
+                ->assertSee('Update to 5.0.0')
+                ->assertSee('data-confirm=', false)
+                ->assertSee('name="replace"', false);
+        }
+    }
+
+    public function test_a_confirmed_update_replaces_a_hand_uploaded_theme_and_later_ones_do_not_ask(): void
+    {
+        $this->placeByHand('aurora', 'My Aurora', '0.1.0');
+        File::put($this->themesPath.'/aurora/views/left-over.blade.php', 'old');
+        app(ThemeManager::class)->activate('aurora');
+
+        $this->publish($this->listing($this->themeArchive('aurora', '5.0.0'), ['version' => '5.0.0']));
+        $this->install('aurora', ['replace' => 1])->assertSessionHas('status', 'Aurora updated to version 5.0.0.');
+
+        $theme = Theme::where('slug', 'aurora')->firstOrFail();
+        $this->assertSame('5.0.0', $theme->version);
+        $this->assertSame(Theme::SOURCE_MARKETPLACE, $theme->source);
+        $this->assertTrue($theme->is_active);
+        $this->assertFileDoesNotExist($this->themesPath.'/aurora/views/left-over.blade.php');
+        $this->assertFileExists(public_path($this->assetDir.'/aurora/css/theme.css'));
+
+        $this->publish($this->listing($this->themeArchive('aurora', '5.1.0'), ['version' => '5.1.0']));
+        $this->actingAs($this->admin())->get(route('admin.themes.index'))
+            ->assertSee('Update to 5.1.0')
+            ->assertDontSee('data-confirm=', false);
+        $this->install()->assertSessionHas('status', 'Aurora updated to version 5.1.0.');
+    }
+
+    public function test_a_hand_uploaded_theme_that_is_not_older_is_left_alone(): void
+    {
+        $this->placeByHand('aurora', 'My Aurora', '5.0.0');
+        $this->publish($this->listing($this->themeArchive('aurora', '5.0.0'), ['version' => '5.0.0']));
+
+        $this->actingAs($this->admin())->get(route('admin.themes.index'))->assertOk()->assertDontSee('Update to');
+        $this->actingAs($this->admin())->get(route('admin.themes.marketplace.index'))
+            ->assertOk()->assertSee('Installed')->assertDontSee('Update available');
+
+        $this->install('aurora', ['replace' => 1])->assertSessionHas('error', fn ($message) => str_contains($message, 'up to date'));
+        $this->assertSame('My Aurora', Theme::where('slug', 'aurora')->value('name'));
+    }
+
+    public function test_a_bundled_theme_is_never_replaced_from_the_directory(): void
+    {
+        $this->placeByHand('storefront', 'Storefront', '1.0.0');
+        $this->publish($this->listing($this->themeArchive('storefront', '9.0.0'), ['slug' => 'storefront', 'version' => '9.0.0']));
+
+        $this->actingAs($this->admin())->get(route('admin.themes.marketplace.index'))->assertOk()->assertDontSee('Update available');
+        $this->actingAs($this->admin())->get(route('admin.themes.index'))->assertOk()->assertDontSee('Update to');
+
+        $this->install('storefront', ['replace' => 1])
+            ->assertSessionHas('error', fn ($message) => str_contains($message, 'comes with the CMS'));
+        $this->assertSame('1.0.0', Theme::where('slug', 'storefront')->value('version'));
+    }
+
+    public function test_an_update_needing_a_newer_cms_is_announced_without_a_button(): void
+    {
+        $this->placeByHand('aurora', 'My Aurora', '0.1.0');
+        $this->publish($this->listing($this->themeArchive('aurora', '5.0.0'), ['version' => '5.0.0', 'requires' => '99.0.0']));
+
+        $this->actingAs($this->admin())->get(route('admin.themes.index'))
+            ->assertOk()
+            ->assertSee('The update needs version 99.0.0')
+            ->assertDontSee('Update to 5.0.0');
     }
 
     public function test_a_theme_needing_a_newer_cms_is_refused(): void
@@ -404,7 +490,7 @@ class ThemeMarketplaceTest extends TestCase
         $this->assertSame(Theme::SOURCE_MARKETPLACE, Theme::where('slug', 'aurora')->value('source'));
     }
 
-    public function test_uploading_over_a_directory_theme_stops_it_receiving_directory_updates(): void
+    public function test_uploading_over_a_directory_theme_makes_the_next_update_ask_first(): void
     {
         $this->publish($this->listing($this->themeArchive()));
         $this->install()->assertSessionHas('status');
@@ -416,6 +502,10 @@ class ThemeMarketplaceTest extends TestCase
             ->assertSessionHas('status');
 
         $this->assertSame(Theme::SOURCE_MANUAL, Theme::where('slug', 'aurora')->value('source'));
+
+        $this->publish($this->listing($this->themeArchive('aurora', '1.1.0'), ['version' => '1.1.0']));
+        $this->install()->assertSessionHas('error', fn ($message) => str_contains($message, 'needs your confirmation'));
+        $this->assertSame('1.0.0-custom', Theme::where('slug', 'aurora')->value('version'));
     }
 
     // -- Curation helper --------------------------------------------------

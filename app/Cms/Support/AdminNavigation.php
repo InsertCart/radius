@@ -151,9 +151,9 @@ class AdminNavigation
 
         // Installing a theme deploys code, so it is an owner's screen.
         if ($user->isAdmin()) {
-            // Badged with the number of installed directory themes that have a
-            // newer version. Only themes installed from the directory are
-            // looked up, so a site that never used it makes no request.
+            // Badged with the number of installed themes the directory has a
+            // newer version of. The bundled themes are not looked up, so a
+            // site with only those makes no request.
             $links[] = $this->link('Themes', 'admin.themes.index', 'admin.themes.index', $this->count(
                 fn () => count(app(CatalogClient::class)->availableUpdates())
             ), 'themes');

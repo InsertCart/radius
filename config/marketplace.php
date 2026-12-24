@@ -31,8 +31,8 @@ return [
     'plugins_max_download_bytes' => 20 * 1024 * 1024,
 
     // How long the catalogue is remembered. It is only fetched while an
-    // administrator is using the marketplace, or when a theme installed from it
-    // needs checking for updates.
+    // administrator is using the marketplace, or when a theme other than the
+    // bundled ones needs checking for updates.
     'cache_hours' => env('CMS_MARKETPLACE_CACHE_HOURS', 12),
 
     /*

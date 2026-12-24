@@ -47,16 +47,20 @@
                                 <p class="mt-2 text-xs text-rose-600">The files for this theme are missing on disk.</p>
                             @endif
 
+                            @if (isset($updates[$theme->slug]) && ! $updates[$theme->slug]->isCompatible())
+                                <p class="mt-2 text-xs text-rose-600">The update needs version {{ $updates[$theme->slug]->requires }} of the CMS or newer.</p>
+                            @endif
+
                             <div class="mt-4 flex flex-wrap gap-2">
-                                @isset($updates[$theme->slug])
-                                    <form method="POST" action="{{ route('admin.themes.marketplace.install', $updates[$theme->slug]->slug) }}"
-                                          onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Updating…';">
-                                        @csrf
-                                        <button class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-600">
-                                            Update to {{ $updates[$theme->slug]->version }}
-                                        </button>
-                                    </form>
-                                @endisset
+                                @if (isset($updates[$theme->slug]) && $updates[$theme->slug]->isCompatible())
+                                    @include('admin.themes.marketplace.install-form', [
+                                        'item' => $updates[$theme->slug],
+                                        'label' => 'Update to '.$updates[$theme->slug]->version,
+                                        'busy' => 'Updating…',
+                                        'class' => 'rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-600',
+                                        'confirm' => ! $theme->isFromMarketplace(),
+                                    ])
+                                @endif
 
                                 @unless ($theme->is_active)
                                     <form method="POST" action="{{ route('admin.themes.activate', $theme->slug) }}">

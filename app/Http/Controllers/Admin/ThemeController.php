@@ -64,8 +64,8 @@ class ThemeController extends Controller
         }
 
         // A hand upload replaces whatever was there, including a theme installed
-        // from the directory. It is no longer the directory's copy, so it must
-        // not be offered the directory's updates over the top of it.
+        // from the directory. It is no longer the directory's copy and may hold
+        // the owner's edits, so the next directory update has to ask first.
         Theme::where('slug', $result['slug'])->update(['source' => Theme::SOURCE_MANUAL, 'source_slug' => null]);
 
         activity('theme.installed', "Installed the {$result['name']} theme.", properties: ['slug' => $result['slug']]);

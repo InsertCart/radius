@@ -230,6 +230,11 @@ and a Blade scan that rejects raw PHP, `eval`, shell exec or filesystem writes.
 Directory installs go through the same scan, over HTTPS, with a checksum and
 slug match required.
 
+An installed theme with a newer version in the directory shows an update button
+on both screens. One that was uploaded by hand is matched on its folder name and
+asks for confirmation first, because updating replaces the whole folder. The
+bundled themes update with the CMS instead.
+
 ---
 
 ## Uploads

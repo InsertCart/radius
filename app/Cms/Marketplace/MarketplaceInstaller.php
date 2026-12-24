@@ -91,11 +91,15 @@ class MarketplaceInstaller
 
     /**
      * Whether installing this item would replace a theme already on the site,
-     * and whether that is allowed. Only a theme that itself came from the
-     * marketplace under the same listing may be replaced; anything uploaded by
-     * hand is left alone, because it may carry the site owner's own edits.
+     * and whether that is allowed.
      *
-     * @return array{installed: ?Theme, is_update: bool, blocked: ?string}
+     * A theme that came from the marketplace is simply updated. One uploaded by
+     * hand may carry the site owner's own edits, or be a different theme that
+     * happens to share the folder name, so 'confirm' is set and install()
+     * refuses until the owner has agreed to lose what is there. A bundled theme
+     * is never replaced: CMS updates look after it.
+     *
+     * @return array{installed: ?Theme, is_update: bool, confirm: bool, blocked: ?string}
      */
     public function status(MarketplaceItem $item): array
     {
@@ -103,28 +107,38 @@ class MarketplaceInstaller
         $onDisk = is_dir($this->themes->path($item->slug));
 
         if (! $installed && ! $onDisk) {
-            return ['installed' => null, 'is_update' => false, 'blocked' => null];
+            return ['installed' => null, 'is_update' => false, 'confirm' => false, 'blocked' => null];
         }
 
-        if ($installed?->isFromMarketplace() && $installed->source_slug === $item->slug) {
-            return ['installed' => $installed, 'is_update' => $item->isNewerThan((string) $installed->version), 'blocked' => null];
+        $fromDirectory = $installed?->isFromMarketplace() && $installed->source_slug === $item->slug;
+        $blocked = null;
+
+        if (! $installed) {
+            $blocked = "A folder named [{$item->slug}] is already in the themes folder, but it is not a theme this site has "
+                .'registered, so it will not be replaced. Open Appearance -> Themes to register it, or remove the folder.';
+        } elseif (! $fromDirectory && $installed->isBundled()) {
+            $blocked = "{$installed->name} comes with the CMS and is updated along with it, so it will not be replaced from the "
+                .'theme directory.';
         }
+
+        $isUpdate = $blocked === null && $item->isNewerThan((string) $installed->version);
 
         return [
             'installed' => $installed,
-            'is_update' => false,
-            'blocked' => "A theme using the folder name [{$item->slug}] is already on this site and was not installed from the "
-                .'theme directory, so it will not be replaced. Delete it first if you want the directory version.',
+            'is_update' => $isUpdate,
+            'confirm' => $isUpdate && ! $fromDirectory,
+            'blocked' => $blocked,
         ];
     }
 
     /**
+     * @param  bool  $confirmed  the owner agreed to replace a theme that was not installed from the directory
      * @return array{slug: string, name: string, version: string, warnings: string[], updated: bool, was_active: bool}
      *
      * @throws MarketplaceException
      * @throws \App\Cms\Themes\ThemeInstallException
      */
-    public function install(MarketplaceItem $item): array
+    public function install(MarketplaceItem $item, bool $confirmed = false): array
     {
         if (! $item->isFree()) {
             throw new MarketplaceException('This theme is not free, and this release of the CMS can only install free themes.');
@@ -146,6 +160,15 @@ class MarketplaceInstaller
 
         if ($replacing && ! $status['is_update']) {
             throw new MarketplaceException("{$item->name} is already installed and up to date.");
+        }
+
+        // Checked here and not only in the browser, so a page left open since
+        // before the theme was uploaded by hand cannot replace it unasked.
+        if ($status['confirm'] && ! $confirmed) {
+            throw new MarketplaceException(
+                "{$item->name} was not installed from the theme directory, so updating it needs your confirmation: its folder is "
+                .'replaced, and any changes made to its files are lost. Nothing was changed. Use its Update button to confirm.'
+            );
         }
 
         $checks = $this->preflight($item);

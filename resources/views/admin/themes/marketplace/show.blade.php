@@ -96,13 +96,18 @@
                     @endif
 
                     @if ($canInstall)
-                        <form method="POST" action="{{ route('admin.themes.marketplace.install', $item->slug) }}"
-                              onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Installing — do not close this page…';">
-                            @csrf
-                            <button class="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
-                                {{ $status['is_update'] ? 'Update to '.$item->version : 'Install' }}
-                            </button>
-                        </form>
+                        @if ($status['confirm'])
+                            <p class="text-sm text-amber-700">
+                                Your copy was not installed from the theme directory. Updating replaces its whole folder,
+                                and any changes made to its files will be lost.
+                            </p>
+                        @endif
+                        @include('admin.themes.marketplace.install-form', [
+                            'label' => $status['is_update'] ? 'Update to '.$item->version : 'Install',
+                            'busy' => $status['is_update'] ? 'Updating — do not close this page…' : 'Installing — do not close this page…',
+                            'class' => 'w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700',
+                            'confirm' => $status['confirm'],
+                        ])
                         @if ($installed?->is_active)
                             <p class="text-xs text-slate-500">This is your active theme. Visitors will see the new version as soon as the update finishes.</p>
                         @endif
