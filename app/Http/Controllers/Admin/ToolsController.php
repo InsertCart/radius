@@ -6,10 +6,12 @@ use App\Cms\Firebase\FirebaseManager;
 use App\Cms\Search\SearchManager;
 use App\Cms\Sms\SmsManager;
 use App\Http\Controllers\Controller;
+use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Maintenance actions and "does this actually work?" tests for the
@@ -131,11 +133,38 @@ class ToolsController extends Controller
             : back()->with('error', 'The SMS could not be sent: '.$result->error);
     }
 
+    /** Saves the Firebase service-account file, over any earlier one. */
+    public function uploadPushCredentials(Request $request, FirebaseManager $firebase): RedirectResponse
+    {
+        // The real files are about 2 KB. What is inside is checked by the
+        // manager; a file's name and claimed type prove nothing.
+        $request->validate(
+            ['service_account' => ['required', 'file', 'max:64']],
+            ['service_account.max' => 'That file is too large to be a service-account file.'],
+        );
+
+        $replacing = $firebase->hasServiceAccount();
+
+        try {
+            $firebase->storeServiceAccount($request->file('service_account')->getContent());
+        } catch (DomainException $e) {
+            throw ValidationException::withMessages(['service_account' => $e->getMessage()]);
+        }
+
+        activity('settings.firebase_credentials', $replacing
+            ? 'Replaced the Firebase service-account file.'
+            : 'Uploaded the Firebase service-account file.');
+
+        return back()->with('status', $replacing
+            ? 'Service-account file replaced.'
+            : 'Service-account file uploaded. Send a test push to confirm it works.');
+    }
+
     public function testPush(Request $request, FirebaseManager $firebase): RedirectResponse
     {
         if (! $firebase->hasServiceAccount()) {
             return back()->with('error',
-                'No Firebase service account found. Upload it to '.$firebase->credentialsPath().' first.');
+                'No Firebase service-account file found. Upload it on this page first.');
         }
 
         $result = $firebase->broadcast(

@@ -40,7 +40,7 @@ class PushNotificationTest extends TestCase
         $account = ['client_email' => 'push@test-project.example', 'private_key' => 'unused', 'project_id' => 'test-project'];
         $this->credentials = tempnam(sys_get_temp_dir(), 'fcm');
         file_put_contents($this->credentials, json_encode($account));
-        $_ENV['FIREBASE_CREDENTIALS'] = $_SERVER['FIREBASE_CREDENTIALS'] = $this->credentials;
+        config(['services.firebase.credentials' => $this->credentials]);
         Cache::put('firebase.access_token.'.sha1($account['client_email'].$account['private_key']), 'access', now()->addYear());
 
         foreach (['firebase_enabled' => true, 'firebase_notify_posts' => true, 'firebase_api_key' => 'key', 'firebase_app_id' => '1:1:web:1', 'firebase_messaging_sender_id' => '1', 'firebase_project_id' => 'test-project'] as $key => $value) {
@@ -53,7 +53,6 @@ class PushNotificationTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($_ENV['FIREBASE_CREDENTIALS'], $_SERVER['FIREBASE_CREDENTIALS']);
         @unlink($this->credentials);
         parent::tearDown();
     }

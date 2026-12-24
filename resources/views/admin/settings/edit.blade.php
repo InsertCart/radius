@@ -168,12 +168,43 @@
             @endif
 
             @if ($activeGroup === 'firebase' && $pushStatus)
+                <x-admin.card title="Service-account file" description="Lets this site send notifications through your Firebase project" class="mt-6">
+                    @if ($pushStatus['service_account'])
+                        <p class="mb-5 break-words rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                            In use: <strong>{{ $pushStatus['service_account_email'] }}</strong>
+                        </p>
+                    @endif
+
+                    @if ($pushStatus['custom_path'])
+                        <p class="break-words text-sm text-slate-600">
+                            Read from <code>{{ $pushStatus['custom_path'] }}</code>, which FIREBASE_CREDENTIALS in .env points at.
+                            Remove that line to upload the file here instead.
+                        </p>
+                    @else
+                        <form method="POST" action="{{ route('admin.tools.push.credentials') }}" enctype="multipart/form-data" class="space-y-4">
+                            @csrf
+                            <x-form.field label="{{ $pushStatus['service_account'] ? 'Replace with another file' : 'JSON file from Firebase' }}" name="service_account"
+                                          help="Firebase Console → Project settings → Service accounts → Generate new private key. Upload the file as it is; the name does not matter.">
+                                <input type="file" id="service_account" name="service_account" accept=".json,application/json" required
+                                       class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100">
+                            </x-form.field>
+                            <button class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">
+                                {{ $pushStatus['service_account'] ? 'Replace file' : 'Upload file' }}
+                            </button>
+                            <p class="text-xs text-slate-500">
+                                This file is a private key. It is stored outside the public folder and never shown again.
+                                Save any changes to the settings above before uploading.
+                            </p>
+                        </form>
+                    @endif
+                </x-admin.card>
+
                 <x-admin.card title="Send a test notification" description="Goes to every registered device" class="mt-6">
                     <ul class="mb-5 space-y-2 text-sm">
                         @foreach ([
                             [$pushStatus['enabled'], 'Firebase is switched on', 'Tick "Enable Firebase" above and save'],
                             [$pushStatus['client_configured'], 'Web app settings are filled in', 'Fill in the Web API key, Project ID, Messaging sender ID and App ID above'],
-                            [$pushStatus['service_account'], 'Service-account file found', 'No readable service-account JSON at '.$pushStatus['credentials_path']],
+                            [$pushStatus['service_account'], 'Service-account file is in place', $pushStatus['custom_path'] ? 'No readable service-account file at '.$pushStatus['custom_path'] : 'Upload the service-account file above'],
                             [$pushStatus['project_matches'], 'Service account belongs to this project', 'The service-account file is from a different Firebase project than the Project ID above'],
                             [request()->isSecure() || in_array(request()->getHost(), ['localhost', '127.0.0.1'], true), 'Site is on HTTPS', 'Browsers only allow notifications on HTTPS'],
                             [$pushStatus['devices'] > 0, $pushStatus['devices'].' registered '.Str::plural('device', $pushStatus['devices']), 'No devices yet. Open the site and choose "Allow" in the notification bar'],

@@ -310,6 +310,9 @@ Route::prefix(config('cms.admin_prefix', 'admin'))
                 Route::post('tools/storage/link', [ToolsController::class, 'storageLink'])->name('tools.storage.link');
                 Route::post('tools/mail/test', [ToolsController::class, 'testMail'])->name('tools.mail.test');
                 Route::post('tools/sms/test', [ToolsController::class, 'testSms'])->name('tools.sms.test');
+                Route::post('tools/push/credentials', [ToolsController::class, 'uploadPushCredentials'])
+                    ->middleware(['module:firebase', 'throttle:20,1'])
+                    ->name('tools.push.credentials');
                 Route::post('tools/push/test', [ToolsController::class, 'testPush'])->name('tools.push.test');
                 Route::post('tools/search/rebuild', [ToolsController::class, 'rebuildSearch'])->name('tools.search.rebuild');
 

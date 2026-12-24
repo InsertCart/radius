@@ -3,12 +3,15 @@
 namespace App\Cms\Firebase;
 
 use App\Models\PushDevice;
+use DomainException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\LazyCollection;
+use Throwable;
 
 /**
  * Firebase integration: client SDK config for the browser, and server-side
@@ -65,7 +68,68 @@ class FirebaseManager
 
     public function credentialsPath(): string
     {
-        return env('FIREBASE_CREDENTIALS') ?: storage_path('app/firebase/service-account.json');
+        return $this->customCredentialsPath() ?? storage_path('app/firebase/service-account.json');
+    }
+
+    /** Where .env says the file is, when a site keeps it somewhere else. */
+    public function customCredentialsPath(): ?string
+    {
+        // The default covers a site whose edited config/services.php was kept
+        // by an update, and so has no firebase entry.
+        return config('services.firebase.credentials', env('FIREBASE_CREDENTIALS')) ?: null;
+    }
+
+    /**
+     * Check an uploaded service-account file and put it in place, replacing
+     * any earlier one. Its original name does not matter.
+     *
+     * Everything is checked before anything is written, so a wrong file never
+     * costs a site the working one.
+     *
+     * @throws DomainException with a message meant for the person uploading.
+     */
+    public function storeServiceAccount(string $json): void
+    {
+        if ($path = $this->customCredentialsPath()) {
+            throw new DomainException("FIREBASE_CREDENTIALS in .env points at {$path}, so an uploaded file would be ignored. Remove that line to upload one here.");
+        }
+
+        $account = json_decode($json, true);
+
+        if (! is_array($account)) {
+            throw new DomainException('That file is not valid JSON. Upload the .json file exactly as Firebase gave it to you.');
+        }
+
+        foreach (['client_email', 'private_key', 'project_id'] as $key) {
+            if (($account['type'] ?? null) !== 'service_account' || ! is_string($account[$key] ?? null) || blank($account[$key])) {
+                throw new DomainException('That is not a service-account file. In the Firebase Console open Project settings, Service accounts, and click "Generate new private key".');
+            }
+        }
+
+        if (@openssl_pkey_get_private($account['private_key']) === false) {
+            throw new DomainException('The private key in that file is damaged. Generate a new one in the Firebase Console and upload that.');
+        }
+
+        $projectId = setting('firebase_project_id');
+
+        if (filled($projectId) && $projectId !== $account['project_id']) {
+            throw new DomainException("That file belongs to the Firebase project \"{$account['project_id']}\", but the Project ID above is \"{$projectId}\". They have to be the same project.");
+        }
+
+        try {
+            File::ensureDirectoryExists(dirname($this->credentialsPath()), 0750);
+            // Swapped in whole, so a send in progress never reads half a file.
+            // Not readable by other accounts on a shared server.
+            File::replace($this->credentialsPath(), json_encode($account, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 0640);
+        } catch (Throwable $e) {
+            report($e);
+
+            throw new DomainException('The file could not be saved. Make sure the server can write to storage/app.');
+        }
+
+        if (blank($projectId)) {
+            settings()->set('firebase_project_id', $account['project_id']);
+        }
     }
 
     public function hasServiceAccount(): bool
@@ -249,7 +313,7 @@ class FirebaseManager
 
         return array_map(function (string $token, $response) {
             if (! $response instanceof Response) {
-                Log::warning('[firebase] Push failed.', ['error' => $response instanceof \Throwable ? $response->getMessage() : 'No response']);
+                Log::warning('[firebase] Push failed.', ['error' => $response instanceof Throwable ? $response->getMessage() : 'No response']);
 
                 return false;
             }
@@ -294,9 +358,10 @@ class FirebaseManager
             'enabled' => $this->isEnabled(),
             'client_configured' => $this->isClientConfigured(),
             'service_account' => $account !== null,
+            'service_account_email' => $account['client_email'] ?? null,
+            'custom_path' => $this->customCredentialsPath(),
             // A key from another project is refused by FCM on every send.
             'project_matches' => $account === null || ($account['project_id'] ?? null) === setting('firebase_project_id'),
-            'credentials_path' => $this->credentialsPath(),
             'vapid_key' => filled($this->vapidKey()),
             'devices' => PushDevice::count(),
         ];

@@ -234,6 +234,8 @@ return [
             'storage/app/update-last.json',
             // This site's own content, and rebuilt on demand anyway.
             'storage/app/search-index',
+            // This site's Firebase private key.
+            'storage/app/firebase',
             // Throwaway developer scripts: never product code.
             'scratch',
         ],
