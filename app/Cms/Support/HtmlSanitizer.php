@@ -41,7 +41,7 @@ class HtmlSanitizer
         'a' => ['href', 'title', 'target', 'rel', 'class'],
         'img' => ['src', 'alt', 'title', 'width', 'height', 'class', 'loading', 'style'],
         'figure' => ['class'], 'figcaption' => ['class'],
-        'table' => ['class'], 'thead' => [], 'tbody' => [], 'tfoot' => [],
+        'table' => ['class'], 'caption' => [], 'thead' => [], 'tbody' => [], 'tfoot' => [],
         'tr' => [], 'th' => ['colspan', 'rowspan', 'scope'], 'td' => ['colspan', 'rowspan'],
         'div' => ['class', 'style'],
         'span' => ['class', 'style'],

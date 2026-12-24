@@ -45,7 +45,7 @@ class CasinoThemeTest extends TestCase
             $this->artisan('cms:theme-package', ['slug' => 'casino', '--output' => $scratch])
                 ->assertExitCode(0);
 
-            $this->assertFileExists($scratch . DIRECTORY_SEPARATOR . 'casino-1.0.0.zip');
+            $this->assertFileExists($scratch . DIRECTORY_SEPARATOR . 'casino-' . themes()->active()->version . '.zip');
         } finally {
             File::deleteDirectory($scratch);
         }

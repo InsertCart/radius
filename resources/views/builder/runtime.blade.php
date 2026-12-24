@@ -9,6 +9,15 @@
 
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // Keep wide editor tables scrollable independently, with native table semantics.
+    document.querySelectorAll('.prose-content table').forEach(function (table) {
+        if (table.parentElement.classList.contains('prose-table-scroll')) return;
+        var scroller = document.createElement('div');
+        scroller.className = 'prose-table-scroll';
+        table.before(scroller);
+        scroller.appendChild(table);
+    });
+
     /* Accordion ---------------------------------------------------------- */
     document.querySelectorAll('[data-cb-accordion]').forEach(function (root) {
         var single = root.hasAttribute('data-cb-single');

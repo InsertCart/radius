@@ -39,7 +39,13 @@ input:where([type='button'], [type='submit'], [type='reset']):disabled,
 /* Long-form content rendered from the editor. Themes can override these. */
 .prose-content {
     line-height: 1.75;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
+.prose-content h1 { font-size: 1.875rem; font-weight: 700; margin: 2rem 0 1rem; }
+.prose-content :is(h4, h5, h6) { font-weight: 700; margin: 1.25rem 0 .5rem; }
+.prose-content h4 { font-size: 1.125rem; }
+.prose-content hr { margin: 1.5rem 0; opacity: .3; }
 .prose-content h2 { font-size: 1.5rem; font-weight: 700; margin: 2rem 0 0.75rem; }
 .prose-content h3 { font-size: 1.25rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
 .prose-content p { margin-bottom: 1rem; }
@@ -61,6 +67,39 @@ input:where([type='button'], [type='submit'], [type='reset']):disabled,
     overflow-x: auto;
     margin-bottom: 1rem;
 }
+
+/* With scripting disabled, scroll the content area instead of the page. */
+.prose-content:has(table):not(:has(.prose-table-scroll)),
+.prose-content .prose-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+}
+.prose-content .prose-table-scroll { margin: 1.25rem 0; }
+.prose-content table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .9375rem;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    color: var(--table-text, #1e293b);
+    background: var(--table-bg, #fff);
+}
+.prose-content :is(th, td) {
+    min-width: 6.5rem;
+    padding: .65rem clamp(.6rem, 2vw, .9rem);
+    text-align: start;
+    vertical-align: top;
+    border: 1px solid var(--table-line, #cbd5e1);
+}
+.prose-content tbody tr:nth-child(even) { background: var(--table-stripe, #f8fafc); }
+.prose-content :is(th, thead td, tfoot td) {
+    background: var(--table-heading, #e2e8f0);
+    color: var(--table-heading-text, inherit);
+    font-weight: 700;
+}
+.prose-content caption { text-align: start; font-weight: 600; padding-bottom: .5rem; }
+.prose-content :is(th, td) > :first-child { margin-top: 0; }
+.prose-content :is(th, td) > :last-child { margin-bottom: 0; }
 
 /* Embeds ------------------------------------------------------------------
    Written by App\Cms\Embeds\EmbedManager from a link an author pasted on a
